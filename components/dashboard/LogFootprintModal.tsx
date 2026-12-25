@@ -60,6 +60,7 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
   const [electricity, setElectricity] = useState<OnboardingAnswers['electricityUsageProxy']>('low');
   const [delivery, setDelivery] = useState<OnboardingAnswers['deliveryFrequency']>('rarely');
   const [travel, setTravel] = useState<OnboardingAnswers['travelFrequency']>('rarely');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -69,6 +70,7 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
     if (isOpen) {
       // Default to current month
       setDate(currentMonth());
+      setFormError(null);
 
       if (currentAnswers) {
         setCommute(currentAnswers.commuteMode);
@@ -132,6 +134,11 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
   };
 
   const handleSave = () => {
+    if (!/^\d{4}-\d{2}$/.test(date)) {
+      setFormError('Please select a target month before logging.');
+      return;
+    }
+
     const payloadAnswers: OnboardingAnswers = {
       role: currentAnswers?.role || 'other',
       livingStyle: currentAnswers?.livingStyle || 'independent',
@@ -143,11 +150,15 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
       travelFrequency: travel,
     };
 
-    // Calculate footprint using current carbon formulas
-    const result = calculateFootprint(payloadAnswers);
-
-    store.setHistory(recordMonth(store.history, date, result.monthlyTotal, payloadAnswers));
-    onClose();
+    try {
+      // Calculate footprint using current carbon formulas
+      const result = calculateFootprint(payloadAnswers);
+      store.setHistory(recordMonth(store.history, date, result.monthlyTotal, payloadAnswers));
+      setFormError(null);
+      onClose();
+    } catch {
+      setFormError('Could not save this footprint entry. Please try again.');
+    }
   };
 
   return (
@@ -186,7 +197,11 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
             <select
               id="log-month"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              aria-invalid={Boolean(formError && !/^\d{4}-\d{2}$/.test(date))}
+              onChange={(e) => {
+                setDate(e.target.value);
+                if (formError) setFormError(null);
+              }}
               className="w-full p-2.5 bg-white border-2 border-black rounded-xl font-extrabold outline-none shadow-[2px_2px_0px_0px_#000000] focus:shadow-none focus:translate-x-[1px] focus:translate-y-[1px] transition-all"
             >
               {getMonthOptions().map((opt) => (
@@ -218,6 +233,11 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
         </div>
 
         {/* Footer Actions */}
+        {formError && (
+          <p role="alert" className="text-xs font-bold text-red-700 bg-red-50 border-2 border-red-700 rounded-xl px-3 py-2">
+            {formError}
+          </p>
+        )}
         <div className="flex justify-end gap-3 border-t-2 border-black pt-4">
           <Button 
             variant="outline" 

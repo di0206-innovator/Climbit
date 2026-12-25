@@ -30,6 +30,9 @@ alter table user_profiles add column if not exists history_json jsonb default '[
 alter table user_profiles add column if not exists activity_log_json jsonb default '[]'::jsonb;
 alter table user_profiles add column if not exists updated_at timestamp with time zone default timezone('utc'::text, now()) not null;
 
+-- Connection pooling is handled by Supabase Supavisor (use the pooler connection string in production).
+create index if not exists idx_user_profiles_updated_at on user_profiles (updated_at desc);
+
 -- 4. Row Level Security
 -- Clerk tokens must include the claim "role": "authenticated". Clerk's Supabase integration
 -- adds it; if you use a JWT template named "supabase" instead, add it there.

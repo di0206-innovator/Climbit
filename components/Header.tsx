@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Leaf, Download, RotateCcw } from 'lucide-react';
 import { SignInButton, SignUpButton, Show, UserButton } from '@clerk/nextjs';
 import Button from './ui/button';
+import ThemeToggle from './ThemeToggle';
 import { useClimbitStore } from '../lib/store';
 
 export default function Header() {
@@ -115,6 +116,9 @@ export default function Header() {
             Dashboard
           </Button>
         )}
+
+        {/* Theme Toggle */}
+        <ThemeToggle />
 
         {/* Clerk Sign In / Sign Up buttons styled in custom neo-brutalist theme */}
         <div className="flex items-center bg-white border-2 border-black h-8.5 px-2.5 sm:px-3.5 rounded-xl shadow-[1.5px_1.5px_0px_0px_#000000]">
