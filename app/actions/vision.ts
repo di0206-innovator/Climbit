@@ -1,36 +1,24 @@
 // app/actions/vision.ts
 'use server';
 
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { z } from 'zod';
 import { getUserId } from '../../lib/auth';
-import { rateLimit } from '../../lib/rate-limit';
+import { checkRateLimit } from '../../lib/rate-limit';
+import { generateJson } from '../../lib/gemini';
+import { carbonExtractionSchema, type CarbonExtraction } from '../../lib/validation/ai';
 
-export interface VisionExtractionResult {
-  extractedText: string;
-  inferredCarbonImpact: number; // in kg CO2
-  category: string;
-  confidence: number;
-}
-
-export async function extractCarbonFromImage(base64Image: string, mimeType: string): Promise<VisionExtractionResult> {
+export async function extractCarbonFromImage(base64Image: string, mimeType: string): Promise<CarbonExtraction> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
-  // Input validation — enforce max payload size (~10MB base64) to prevent abuse
-  const MAX_BASE64_LENGTH = 10 * 1024 * 1024;
+  // Input validation — enforce max payload size (~3MB base64, below the 4 MB action limit) to prevent abuse
+  const MAX_BASE64_LENGTH = 3 * 1024 * 1024;
   const base64Validation = z.string().min(1).max(MAX_BASE64_LENGTH).safeParse(base64Image);
   const mimeTypeValidation = z.string().regex(/^image\/(png|jpeg|jpg|webp|gif)$/).safeParse(mimeType);
   if (!base64Validation.success || !mimeTypeValidation.success) {
     throw new Error('Invalid image data or format.');
   }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
-
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash', generationConfig: { responseMimeType: 'application/json' } });
 
   const prompt = `
 You are an expert AI assistant for a climate footprint calculator.
@@ -44,12 +32,12 @@ Output MUST be a valid JSON object matching this schema exactly:
   "extractedText": "string",
   "inferredCarbonImpact": number,
   "category": "string",
-  "confidence": number
+  "confidence": number between 0 and 1
 }
   `;
 
   try {
-    const result = await model.generateContent([
+    return await generateJson(carbonExtractionSchema, [
       prompt,
       {
         inlineData: {
@@ -58,9 +46,6 @@ Output MUST be a valid JSON object matching this schema exactly:
         }
       }
     ]);
-
-    const jsonText = result.response.text();
-    return JSON.parse(jsonText) as VisionExtractionResult;
   } catch (error) {
     console.error('Vision extraction error:', error);
     throw new Error('Failed to analyze the image.');

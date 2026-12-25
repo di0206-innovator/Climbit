@@ -1,9 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { OnboardingAnswers, FootprintResult, RecommendationResult, ChallengeResult, SimulatorResult, FootprintHistoryEntry } from '../types';
-import type { ProfileSummary, RecommendationExplanation, ObjectionHandler, WeeklyReflection } from '../lib/gemini';
-import { type VisionExtractionResult } from '../app/actions/vision';
-import { type VoiceExtractionResult } from '../app/actions/voice';
+import { OnboardingAnswers, FootprintResult, RecommendationResult, ChallengeResult, SimulatorResult, FootprintHistoryEntry, ActivityLogEntry } from '../types';
+import type { ProfileSummary, RecommendationExplanation, ObjectionHandler, WeeklyReflection, CarbonExtraction } from './validation/ai';
 
 interface ClimbitState {
   answers: OnboardingAnswers | null;
@@ -22,11 +20,11 @@ interface ClimbitState {
   isHandlingObjection: boolean;
   
   isScanning: boolean;
-  scanResult: VisionExtractionResult | null;
+  scanResult: CarbonExtraction | null;
   scanError: string | null;
   
   isListening: boolean;
-  voiceResult: VoiceExtractionResult | null;
+  voiceResult: CarbonExtraction | null;
   voiceError: string | null;
 
   onboardingStep: number;
@@ -36,6 +34,10 @@ interface ClimbitState {
   addHistoryEntry: (entry: FootprintHistoryEntry) => void;
   deleteHistoryEntry: (id: string) => void;
   setHistory: (history: FootprintHistoryEntry[]) => void;
+
+  activityLog: ActivityLogEntry[];
+  setActivityLog: (log: ActivityLogEntry[]) => void;
+  resetUserData: () => void;
 
   setCoreData: (answers: OnboardingAnswers, footprint: FootprintResult, ranked: RecommendationResult[], challenge: ChallengeResult) => void;
   setSelectedActions: (actions: string[]) => void;
@@ -48,37 +50,39 @@ interface ClimbitState {
   setWeeklyReflection: (ref: WeeklyReflection) => void;
   setIsHandlingObjection: (val: boolean) => void;
   
-  setVisionState: (state: Partial<{ isScanning: boolean, scanResult: VisionExtractionResult | null, scanError: string | null }>) => void;
-  setVoiceState: (state: Partial<{ isListening: boolean, voiceResult: VoiceExtractionResult | null, voiceError: string | null }>) => void;
+  setVisionState: (state: Partial<LoggerState>) => void;
+  setVoiceState: (state: Partial<LoggerState>) => void;
 }
+
+type LoggerState = Pick<ClimbitState, 'isScanning' | 'scanResult' | 'scanError' | 'isListening' | 'voiceResult' | 'voiceError'>;
+
+const initialUserData = {
+  answers: null,
+  footprint: null,
+  rankedActions: [],
+  challenge: null,
+  selectedActions: [],
+  simulation: null,
+  completedMilestones: [],
+  history: [],
+  activityLog: [],
+  profileSummary: null,
+  recExplanation: null,
+  objection: null,
+  weeklyReflection: null,
+  isHandlingObjection: false,
+  isScanning: false,
+  scanResult: null,
+  scanError: null,
+  isListening: false,
+  voiceResult: null,
+  voiceError: null,
+} satisfies Partial<ClimbitState>;
 
 export const useClimbitStore = create<ClimbitState>()(
   persist(
     (set) => ({
-      answers: null,
-      footprint: null,
-      rankedActions: [],
-      challenge: null,
-      selectedActions: [],
-      simulation: null,
-      completedMilestones: [],
-      history: [],
-      
-      profileSummary: null,
-      recExplanation: null,
-      objection: null,
-      weeklyReflection: null,
-      
-      isHandlingObjection: false,
-      
-      isScanning: false,
-      scanResult: null,
-      scanError: null,
-      
-      isListening: false,
-      voiceResult: null,
-      voiceError: null,
-
+      ...initialUserData,
       onboardingStep: 0,
       setOnboardingStep: (step) => set({ onboardingStep: step }),
 
@@ -90,7 +94,10 @@ export const useClimbitStore = create<ClimbitState>()(
       deleteHistoryEntry: (id) => set((state) => ({
         history: state.history.filter((h) => h.id !== id)
       })),
-      setHistory: (history) => set({ history: history.sort((a, b) => a.date.localeCompare(b.date)) }),
+      setHistory: (history) => set({ history: [...history].sort((a, b) => a.date.localeCompare(b.date)) }),
+
+      setActivityLog: (activityLog) => set({ activityLog }),
+      resetUserData: () => set(initialUserData),
 
       setCoreData: (answers, footprint, ranked, challenge) => set({ answers, footprint, rankedActions: ranked, challenge }),
       setSelectedActions: (actions) => set({ selectedActions: actions }),
@@ -110,8 +117,8 @@ export const useClimbitStore = create<ClimbitState>()(
       setWeeklyReflection: (ref) => set({ weeklyReflection: ref }),
       setIsHandlingObjection: (val) => set({ isHandlingObjection: val }),
       
-      setVisionState: (updates) => set((state) => ({ ...state, ...updates })),
-      setVoiceState: (updates) => set((state) => ({ ...state, ...updates })),
+      setVisionState: (updates) => set(updates),
+      setVoiceState: (updates) => set(updates),
     }),
     {
       name: 'climbit-storage',
@@ -126,6 +133,7 @@ export const useClimbitStore = create<ClimbitState>()(
         profileSummary: state.profileSummary,
         onboardingStep: state.onboardingStep,
         history: state.history,
+        activityLog: state.activityLog,
       }),
     }
   )

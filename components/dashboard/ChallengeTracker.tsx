@@ -4,20 +4,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 import { useClimbitStore } from '../../lib/store';
 import { getWeeklyReflectionAction } from '../../app/actions/ai';
 import { motion } from 'framer-motion';
+import { useAuth } from '@clerk/nextjs';
 
 export default function ChallengeTracker() {
   const store = useClimbitStore();
+  const { isSignedIn } = useAuth();
   const { challenge, completedMilestones, weeklyReflection, footprint, answers } = store;
   const [isReflecting, setIsReflecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Automatically fetch on first load if it doesn't exist
   useEffect(() => {
-    if (answers && footprint && !weeklyReflection && !isReflecting) {
+    if (isSignedIn && answers && footprint && !weeklyReflection && !isReflecting) {
       handleFetchReflection();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answers, footprint, weeklyReflection]);
+  }, [isSignedIn, answers, footprint, weeklyReflection]);
 
   const handleFetchReflection = async () => {
     if (!answers || !footprint) return;
@@ -28,8 +30,8 @@ export default function ChallengeTracker() {
       store.setWeeklyReflection(ref);
     } catch (err: unknown) {
       console.error('Failed to load weekly reflection:', err);
-      const message = err instanceof Error ? err.message : 'Unknown error';
-      setErrorMsg(message.includes('Rate limit') ? 'Rate limit reached. Please wait a minute.' : 'AI Coach is busy. Try again soon.');
+      // Production builds hide server error messages, so don't try to read the cause
+      setErrorMsg(isSignedIn ? 'AI Coach is unavailable. Try again in a minute.' : 'Log in to get feedback from the AI Coach.');
     } finally {
       setIsReflecting(false);
     }
@@ -70,7 +72,7 @@ export default function ChallengeTracker() {
       </Card>
 
       {/* 30-Day Sprint Challenge Board */}
-      <Card id="challenge-board-card" className="overflow-hidden bg-white border-3 border-black shadow-[4px_4px_0px_0px_#000000]">
+      <Card id="challenge-board-card" className="p-0 overflow-hidden bg-white border-3 border-black shadow-[4px_4px_0px_0px_#000000]">
         <div className="p-6 bg-[#EBF4FF] border-b-3 border-black flex items-center justify-between">
           <div className="space-y-1">
             <CardTitle className="text-lg font-black text-slate-950 flex items-center gap-2">
@@ -119,7 +121,7 @@ export default function ChallengeTracker() {
                     <span className={`text-xs font-black block ${
                       isDone ? 'text-blue-800 line-through decoration-blue-600/50' : isActive ? 'text-blue-600 font-extrabold' : 'text-slate-950'
                     }`}>
-                      {ms.title} {isActive && <span className="ml-1.5 text-[8px] bg-blue-100 text-blue-650 px-1.5 py-0.5 rounded font-black uppercase tracking-wider">Active</span>}
+                      {ms.title} {isActive && <span className="ml-1.5 text-[8px] bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-black uppercase tracking-wider">Active</span>}
                     </span>
                     <p className="text-[11px] text-slate-700 font-semibold leading-normal">
                       {ms.description}
@@ -132,10 +134,10 @@ export default function ChallengeTracker() {
 
           <div className="mt-4 p-4 bg-[#EBF4FF] border-2 border-black rounded-xl space-y-3 shadow-[2px_2px_0px_0px_#000000]">
             <div className="flex items-center justify-between">
-              <h4 className="text-slate-950 font-black text-xs flex items-center gap-1.5">
+              <h3 className="text-slate-950 font-black text-xs flex items-center gap-1.5">
                 <Sparkles className="h-4 w-4 text-[#B288FF]" />
                 AI Coach Weekly Reflection
-              </h4>
+              </h3>
               <button
                 onClick={handleFetchReflection}
                 disabled={isReflecting}
@@ -149,12 +151,12 @@ export default function ChallengeTracker() {
 
             {isReflecting ? (
               <div className="space-y-2.5 py-1">
-                <div className="h-3 bg-slate-200 border border-slate-350 rounded w-full animate-pulse" />
-                <div className="h-3 bg-slate-200 border border-slate-350 rounded w-11/12 animate-pulse" />
-                <div className="h-3 bg-slate-200 border border-slate-350 rounded w-3/4 animate-pulse" />
+                <div className="h-3 bg-slate-200 border border-slate-300 rounded w-full animate-pulse" />
+                <div className="h-3 bg-slate-200 border border-slate-300 rounded w-11/12 animate-pulse" />
+                <div className="h-3 bg-slate-200 border border-slate-300 rounded w-3/4 animate-pulse" />
               </div>
             ) : errorMsg ? (
-              <p className="text-red-650 text-xs font-bold">{errorMsg}</p>
+              <p className="text-red-600 text-xs font-bold">{errorMsg}</p>
             ) : weeklyReflection ? (
               <div className="space-y-2.5">
                 <p className="text-slate-800 text-xs font-semibold leading-relaxed">
@@ -163,7 +165,7 @@ export default function ChallengeTracker() {
                 <p className="text-slate-800 text-xs font-semibold">
                   <strong className="text-slate-950 font-extrabold">Focus Next Week:</strong> {weeklyReflection.focusNextWeek}
                 </p>
-                <p className="text-slate-650 text-xs italic font-bold border-l-2 border-[#B288FF] pl-2">
+                <p className="text-slate-600 text-xs italic font-bold border-l-2 border-[#B288FF] pl-2">
                   &quot;{weeklyReflection.motivationLine}&quot;
                 </p>
               </div>

@@ -41,10 +41,10 @@ export default function Home() {
         {/* Marquee Ticker */}
         <div className="w-full bg-[#B288FF] border-b-3 border-black py-3 overflow-hidden flex whitespace-nowrap relative z-20">
           <div className="animate-marquee inline-block font-black text-slate-950 uppercase tracking-widest text-sm">
-            🔥 5,420 kg CO₂ saved by the Climbit community this week &nbsp; • &nbsp; 🌿 142 AI Auto-Logs processed today &nbsp; • &nbsp; 🏆 Top Action: Switching to LED Bulbs &nbsp; • &nbsp; 🔥 5,420 kg CO₂ saved by the Climbit community this week &nbsp; • &nbsp; 🌿 142 AI Auto-Logs processed today &nbsp; • &nbsp; 🏆 Top Action: Switching to LED Bulbs &nbsp; • &nbsp;
+            🌍 12 actions ranked by carbon, cost and effort &nbsp; • &nbsp; 🧮 Transparent, deterministic carbon math &nbsp; • &nbsp; ⏱️ 8 quick questions &nbsp; • &nbsp; 🌍 12 actions ranked by carbon, cost and effort &nbsp; • &nbsp; 🧮 Transparent, deterministic carbon math &nbsp; • &nbsp; ⏱️ 8 quick questions &nbsp; • &nbsp; 
           </div>
           <div className="animate-marquee inline-block font-black text-slate-950 uppercase tracking-widest text-sm" aria-hidden="true">
-            🔥 5,420 kg CO₂ saved by the Climbit community this week &nbsp; • &nbsp; 🌿 142 AI Auto-Logs processed today &nbsp; • &nbsp; 🏆 Top Action: Switching to LED Bulbs &nbsp; • &nbsp; 🔥 5,420 kg CO₂ saved by the Climbit community this week &nbsp; • &nbsp; 🌿 142 AI Auto-Logs processed today &nbsp; • &nbsp; 🏆 Top Action: Switching to LED Bulbs &nbsp; • &nbsp;
+            🌍 12 actions ranked by carbon, cost and effort &nbsp; • &nbsp; 🧮 Transparent, deterministic carbon math &nbsp; • &nbsp; ⏱️ 8 quick questions &nbsp; • &nbsp; 🌍 12 actions ranked by carbon, cost and effort &nbsp; • &nbsp; 🧮 Transparent, deterministic carbon math &nbsp; • &nbsp; ⏱️ 8 quick questions &nbsp; • &nbsp; 
           </div>
         </div>
 

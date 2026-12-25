@@ -1,6 +1,17 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+const ANSWERS = {
+  role: 'professional',
+  livingStyle: 'independent',
+  commuteMode: 'personal_vehicle',
+  dietPattern: 'flexitarian',
+  deliveryFrequency: 'weekly',
+  travelFrequency: 'occasionally',
+  acUsageProxy: 'medium',
+  electricityUsageProxy: 'medium',
+};
+
 test.describe('Climbit E2E User Flow', () => {
   
   test('should go from landing page to onboarding, complete it, and verify dashboard calculations', async ({ page }) => {
@@ -20,8 +31,8 @@ test.describe('Climbit E2E User Flow', () => {
     await getStartedBtn.click();
     await expect(page).toHaveURL(/\/onboarding/);
     
-    // Wait for hydration to ensure React event listeners are fully bound
-    await page.waitForTimeout(500);
+    // The page focuses the first option once React has hydrated
+    await expect(page.locator('#opt-role-student')).toBeFocused();
 
     // 3. Complete Onboarding Form (8 Questions)
     // Q1: Role -> Student
@@ -64,6 +75,13 @@ test.describe('Climbit E2E User Flow', () => {
     await expect(electricityOpt).toBeVisible();
     await electricityOpt.click();
 
+    // Review screen: change one answer and come back
+    await expect(page.getByRole('heading', { name: 'Review your answers' })).toBeVisible();
+    await page.getByRole('button', { name: /Change answer: Which option best describes your daily diet/ }).click();
+    await page.locator('#opt-dietPattern-vegan').click();
+    await expect(page.getByRole('heading', { name: 'Review your answers' })).toBeVisible();
+    await page.locator('#onboarding-submit-btn').click();
+
     // 4. Verification on Results Dashboard
     // It should have navigated to /dashboard
     await page.waitForURL(/\/dashboard/, { timeout: 15000, waitUntil: 'domcontentloaded' });
@@ -87,6 +105,13 @@ test.describe('Climbit E2E User Flow', () => {
     const simulatorCard = page.locator('#habit-simulator-card');
     await expect(simulatorCard).toBeVisible();
     
+    const firstAction = simulatorCard.getByRole('checkbox').nth(1);
+    await firstAction.check();
+    await expect(firstAction).toBeChecked();
+
+    // Signed-out users get an explanation instead of an endless loading message
+    await expect(page.getByText('Why this action?')).toBeVisible();
+
     // Toggle the first milestone week box
     const milestoneBox = page.locator('#milestone-week-1');
     await expect(milestoneBox).toBeVisible();
@@ -111,6 +136,13 @@ test.describe('Climbit E2E User Flow', () => {
     await expect(modalTitle).toBeVisible();
     await expect(modalTitle).toContainText('Log Monthly Footprint');
 
+    // Focus stays inside the dialog
+    await expect(page.getByRole('button', { name: 'Close modal' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Calculate & Log' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Close modal' })).toBeFocused();
+
     // Click Calculate & Log
     const calculateBtn = page.locator('button:has-text("Calculate & Log")');
     await calculateBtn.click();
@@ -128,15 +160,64 @@ test.describe('Climbit E2E User Flow', () => {
     await expect(page.locator('#download-png-btn')).toBeVisible();
   });
 
-  test('should pass basic accessibility audit on the landing page', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    
-    // Scan landing page accessibility structure
-    const results = await new AxeBuilder({ page })
-      .disableRules(['color-contrast', 'region']) // Allow styling overrides/decoratives
-      .analyze();
-      
-    // Assert no high-priority markup structure violations
-    expect(results.violations.filter(v => v.impact === 'critical')).toEqual([]);
+  test('share page works without saved answers', async ({ page }) => {
+    await page.goto('/share?persona=Test%20Persona&topAction=Take%20the%20train');
+    await expect(page.locator('#share-caption-textarea')).toHaveValue(/Test Persona[\s\S]*Take the train/);
+    await expect(page.locator('#copy-caption-btn')).toBeEnabled();
   });
+
+  test('voice logging can be stopped, and the result saved', async ({ page }) => {
+    await page.addInitScript((answers) => {
+      localStorage.setItem('climbit_answers', JSON.stringify(answers));
+      class FakeRecognition {
+        onstart?: () => void;
+        onend?: () => void;
+        onresult?: (event: unknown) => void;
+        start() { this.onstart?.(); }
+        stop() {
+          this.onresult?.({ results: [[{ transcript: 'I drove 20 miles' }]] });
+          this.onend?.();
+        }
+        abort() {}
+      }
+      Object.assign(window, { SpeechRecognition: FakeRecognition });
+    }, ANSWERS);
+    // Stand in for the AI server action, which needs an API key
+    const result = { extractedText: 'Drove 20 miles', inferredCarbonImpact: 8, category: 'Transport', confidence: 0.9 };
+    await page.route('**/dashboard', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            contentType: 'text/x-component',
+            body: `0:{"a":"$@1","f":"","b":"development"}\n1:${JSON.stringify(result)}\n`,
+          })
+        : route.fallback(),
+    );
+    await page.goto('/dashboard');
+    await page.getByRole('button', { name: 'Log an action with your voice' }).click();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect(page.getByRole('button', { name: 'Log an action with your voice' })).toBeVisible();
+
+    await page.locator('#save-activity-btn').click();
+    await expect(page.locator('#activity-month-total')).toHaveText('8 kg CO₂');
+    await page.reload();
+    await expect(page.locator('#activity-month-total')).toHaveText('8 kg CO₂');
+  });
+
+  for (const path of ['/', '/onboarding', '/dashboard', '/share', '/insights']) {
+    test(`has no accessibility violations on ${path}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((answers) => localStorage.setItem('climbit_answers', JSON.stringify(answers)), ANSWERS);
+      await page.goto(path);
+      if (path === '/dashboard') await expect(page.locator('#challenge-board-card')).toBeVisible();
+      await expect(page).toHaveTitle(/Climbit/);
+      await expect(page.locator('h1').first()).toBeAttached();
+      // Let entrance fades finish: half-transparent text fails contrast checks
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+
+      const { violations } = await new AxeBuilder({ page })
+        .exclude('[class^="cl-internal"]') // Clerk's popup, shown in development without API keys
+        .analyze();
+      expect(violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).slice(0, 40).join(' | ')}`)).toEqual([]);
+    });
+  }
 });

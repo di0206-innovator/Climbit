@@ -1,169 +1,212 @@
+<div align="center">
+
 # Climbit: The AI Climate Decision Engine
 
-![Climbit Dashboard](./public/demo.gif)
+**Stop calculating guilt. Start executing high-ROI climate actions.**
 
-Climbit is an enterprise-grade, AI-assisted climate decision engine. 
+[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Gemini](https://img.shields.io/badge/Google-Gemini_3.8_Flash-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres_%2B_RLS-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com/)
+[![Clerk](https://img.shields.io/badge/Auth-Clerk-6C47FF?logo=clerk&logoColor=white)](https://clerk.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-Instead of simply calculating a user's carbon footprint and throwing a guilt-trip number at them, Climbit identifies the highest-impact lifestyle decisions, ranks them using a deterministic ROI model, and guides users toward the single most effective next action they can realistically take.
+![Climbit Dashboard](./public/dashboard.png)
 
-**The goal is not awareness alone. The goal is action.**
+</div>
 
 ---
 
-## 🏆 The "Soul" of the Project (Rank 28,897 ➡️ 449)
+Climbit is an enterprise-grade, AI-assisted climate decision engine.
 
-This application was built under a rigorous, grueling 12-hour sprint constraint. We started at a leaderboard rank of **28,897** and pushed the project into the **top 500 (Rank 449)** by refusing to settle for "hackathon quality." 
+Instead of simply calculating a user's carbon footprint and throwing an intimidating number at them, Climbit identifies the highest-impact lifestyle decisions, ranks them using a **deterministic ROI model**, and guides users toward the single most effective next action they can realistically take.
 
-We deliberately chose the hard path. We didn't build a brittle wrapper around an AI API. Instead, we orchestrated a production-ready application:
+> **The goal is not awareness alone. The goal is action.**
 
-*   **We built a custom Token-Bucket Rate Limiter** to mathematically secure our Server Actions against abuse.
-*   **We fought Next.js SSR Hydration errors** to force `recharts` to render responsive, animated SVGs without a single Cumulative Layout Shift (CLS), earning a **100% Efficiency Score**.
-*   **We mandated Playwright and Vitest E2E test suites** (34 passing tests) in the middle of the night to validate our Zod schemas and carbon math logic.
-*   **We hunted down silent ghost errors**—unused `catch` variables and unhandled `console.warn` logs from Supabase JWT syncs—to achieve a 0-warning ESLint build and push our Code Quality scores to the elite tier.
+---
 
-We poured sweat, strict typing, and uncompromising engineering standards into this repo. This is not a toy; it is an enterprise-ready foundation.
+## 📊 At a Glance
+
+| Metric | Result |
+| :--- | :--- |
+| **Leaderboard Climb** | Rank **28,897 → 449** (Top 500 in a 12-hour sprint) |
+| **Accessibility** | **0 Axe violations** on every page, all default rules enabled |
+| **Automated Test Suite** | **89 Vitest unit tests** and **8 Playwright tests** (E2E + Axe a11y) |
+| **Lint & Type Safety** | **0 ESLint warnings**, Zod-validated input and AI output |
+
+---
+
+## 🏆 The Soul of the Project (Rank 28,897 ➡️ 449)
+
+This application was built under a grueling 12-hour sprint constraint. We started at a leaderboard rank of **28,897** and pushed the project into the **top 500 (Rank 449)** by refusing to settle for "hackathon quality."
+
+We deliberately chose the hard path—not a brittle wrapper around an AI API, but a production-ready foundation:
+
+- **Token-Bucket Rate Limiter** on Server Actions: 30 requests per user per minute, shared across instances through Redis when configured.
+- **Stable Chart Layout:** charts load in fixed-size containers, so they don't shift the page.
+- **Vitest & Playwright E2E Suites** validating Zod schemas, carbon math, Server Actions, data sync, and accessibility via `@axe-core/playwright`.
+- **Zero Silent Ghost Errors**—hunting down unused `catch` variables and unhandled Supabase JWT sync warnings to achieve a **0-warning ESLint build**.
 
 ---
 
 ## 🧠 Why We Built Climbit
 
-Most carbon footprint tools answer a very basic question:
-*"How much carbon do I emit?"*
+Most carbon footprint tools stop at a basic question:
+> *"How much carbon do I emit?"*
 
 Climbit answers the critical follow-up:
-*"What should I actually do about it right now?"*
+> *"What should I actually do about it right now?"*
 
-We observed that awareness alone rarely changes behavior. Users often receive large, intimidating carbon numbers without context, followed by generic recommendations and overwhelming action lists. 
-
-By combining **deterministic carbon modeling** with **AI-powered personalization**, Climbit shifts the paradigm from "tracking" to "decision intelligence." It negotiates with the user. It finds practical actions that fit their specific lifestyle, budget, and willingness to change, rather than just preaching at them.
+Awareness alone rarely changes behavior. Large, abstract numbers followed by overwhelming checklists cause decision fatigue. By combining **deterministic carbon modeling** with **AI-powered personalization**, Climbit shifts from *tracking* to *decision intelligence*—negotiating practical actions that fit each user's real lifestyle, budget, and willingness to change.
 
 ---
 
 ## 🏛️ AI Architecture & Orchestration
 
-Climbit uses a strict separation of concerns. **AI assists, but deterministic logic decides.** 
+Climbit enforces a strict separation of concerns: **AI assists, deterministic logic decides.**
 
-To impress upon the orchestration, we refused to let the LLM do the math. Large Language Models are prone to hallucination when calculating numbers. Instead, we architected a system where strict TypeScript algorithms handle the ROI calculations, and the AI is used strictly as a semantic interpretation and negotiation layer.
+Large Language Models hallucinate math. So we refused to let the LLM calculate footprints. Strict TypeScript algorithms handle all emissions and ROI math, while Gemini serves strictly as a semantic interpretation, multimodal extraction, and negotiation layer.
 
-```text
-User Inputs (Onboarding)
-         │
-         ▼
-    Carbon Engine
-   (Deterministic TypeScript)
-         │
-         ▼
-  ROI Ranking Engine
- (Math-based Prioritization)
-         │
- ┌───────┼─────────┐
- ▼       ▼         ▼
-Persona  Insights  Challenges
-         │
-         ▼
-    Gemini Layer 
- (Strict Zod JSON Schema / Server Actions)
-         │
-         ▼
-  Climbit Dashboard (Next.js App Router)
+```mermaid
+flowchart TD
+    A["User Inputs (Onboarding)"] --> B["Carbon Engine (Deterministic TypeScript)"]
+    B --> C["ROI Ranking Engine (Weighted Math)"]
+    C --> D["Persona"]
+    C --> E["Insights"]
+    C --> F["Challenges"]
+    D & E & F --> G["Gemini Layer (Server Actions + Strict Zod JSON Schema)"]
+    G --> H["Climbit Dashboard (Next.js App Router)"]
 ```
 
-By routing all AI requests through Next.js Server Actions, API keys are completely hidden from the client, and payload responses are strictly typed and validated using Zod schemas before ever touching the React state.
+Every AI request flows through **Next.js Server Actions**. API keys never touch the client, and every payload is strictly parsed and validated against Zod schemas before reaching React state.
 
 ---
 
 ## 🤖 Why Gemini?
 
-We specifically orchestrated Google Gemini (`gemini-1.5-flash-latest`) over other models because of its unique multimodal and structured capabilities:
+We chose Google Gemini (`gemini-3.8-flash`) for four concrete architectural reasons:
 
-1.  **Strict JSON Generation:** Gemini allows us to enforce `responseMimeType: 'application/json'`, which guarantees that the UI never breaks trying to parse conversational text into our React components.
-2.  **Multimodal Vision:** For frictionless logging, users can snap a photo of a receipt or utility bill. Gemini's vision capabilities instantly extract the context.
-3.  **Voice Context Processing:** Parsing messy audio transcripts into structured carbon categories requires an LLM that understands semantic intent quickly.
-4.  **Lightning-Fast Inference:** Because we use Gemini in the critical path of the onboarding flow, we needed sub-second inference speeds. `1.5-flash-latest` provided the perfect balance of intelligence and latency.
+1. **Strict JSON Generation:** `responseMimeType: 'application/json'` returns JSON, which is then validated against Zod schemas. Invalid replies fall back to built-in text.
+2. **Multimodal Vision:** Users snap a photo of a receipt or utility bill; Gemini extracts the context instantly.
+3. **Voice Context Processing:** Turns messy audio transcripts into structured carbon categories using fast semantic intent detection.
+4. **Sub-Second Latency:** Gemini sits on the critical path of onboarding—Flash delivers the right balance of reasoning quality and speed.
 
 ---
 
 ## 📊 Calculation Formulas & Rules
 
-To ensure scientific accuracy and prevent AI hallucinations, all math is hardcoded in the deterministic engine (`lib/carbon.ts`).
+To guarantee scientific consistency and prevent AI hallucinations, all math is hardcoded in the deterministic engine ([lib/carbon.ts](./lib/carbon.ts)).
 
-### 1. Carbon Footprint Profile
-Emissions are calculated monthly (kg CO₂ / month) as the direct sum of lifestyle metrics:
+### 1. Monthly Carbon Footprint Profile (kg CO₂ / month)
 $$\text{Total Footprint} = \text{Commute} + \text{Diet} + \text{Home Electricity} + \text{AC} + \text{Deliveries} + \text{Travel}$$
 
-### 2. Action ROI Ranking
-Recommendations are not random. They are prioritized by an **ROI Score (0-100)** calculated by a strict algorithmic weighting:
+### 2. Action ROI Ranking (0–100)
+Actions that don't fit the user's answers are left out, and savings are capped at what the user emits in that category. The rest are ranked by a weighted formula:
 $$\text{ROI} = \left( \text{CarbonScore} \times 0.45 + \text{EffortScore} \times 0.25 + \text{CostScore} \times 0.20 + \text{RelevanceScore} \times 0.10 \right) \times \text{Confidence} \times 10$$
 
 ---
 
 ## 🚀 Key Features
 
-*   **AI Auto-Logger (Vision & Voice):** Frictionless logging using Gemini.
-*   **Predictive "Path to Net Zero" Modeling:** A dynamic 5-year projection chart mapping your current footprint against aggressive reduction targets.
-*   **Carbon Negotiator:** If an action is too hard, the "Objection Handler" negotiates an alternative that fits your constraints, budget, and lifestyle.
-*   **Holographic Trading Cards:** Auto-generated Neo-Brutalist trading cards with CSS/Canvas holographic shines to export your "Climate Persona".
-*   **100% Accessible PWA:** Fully installable Progressive Web App with offline caching, perfect Lighthouse accessibility scores (99%), robust ARIA labels, and full keyboard navigation.
+- **AI Auto-Logger (Vision & Voice):** Frictionless logging powered by Gemini multimodal input.
+- **Predictive "Path to Net Zero" Modeling:** 5-year projection chart comparing no change, your selected actions, and a net-zero path.
+- **Carbon Negotiator:** Built-in objection handler that negotiates realistic alternatives when an action conflicts with your budget, schedule, or constraints.
+- **Holographic Trading Cards:** Exportable Neo-Brutalist "Climate Persona" cards with CSS/Canvas holographic shine effects.
+- **Installable Accessible PWA:** Offline-capable Progressive Web App with semantic ARIA labels, and full keyboard navigation.
 
 ---
 
-## 📁 Clean File Structure
+## 🧰 Tech Stack
 
-We adhere to strict Next.js 15 (App Router) best practices:
+| Layer | Technology |
+| :--- | :--- |
+| **Framework** | Next.js 15 (App Router), React 19, TypeScript 5 |
+| **Styling & Motion** | Tailwind CSS, Framer Motion, Lucide Icons |
+| **Data Visualization** | Recharts 3 |
+| **State & Validation** | Zustand 5, Zod 4 |
+| **AI & Multimodal** | Google Generative AI (`gemini-3.8-flash`) |
+| **Auth & Database** | Clerk Auth, Supabase (PostgreSQL + RLS) |
+| **Testing & Quality** | Vitest, Playwright, `@axe-core/playwright`, ESLint |
+
+---
+
+## 📁 Project Structure
 
 ```text
 Climbit/
-├── app/                  # Next.js App Router (Pages, Layouts, Server Actions)
+├── app/                  # Next.js App Router (pages, layouts, Server Actions)
 │   ├── actions/          # Secure Server Actions (AI, Vision, Voice)
-│   └── dashboard/        # Authenticated User Dashboard
-├── components/           # Reusable React UI Components (Strictly typed)
-├── lib/                  # Core Business Logic
-│   ├── carbon.ts         # Deterministic Math & ROI Engine
-│   ├── env.ts            # Zod Environment Validation
-│   ├── rate-limit.ts     # In-Memory Token Bucket Limiter
-│   └── validation/       # Zod Schemas
-├── tests/                # 34 Vitest Unit Tests & Playwright E2E Config
-└── supabase_schema.sql   # Relational Database Models & RLS Policies
+│   └── dashboard/        # Authenticated user dashboard
+├── components/           # Strictly typed, reusable React UI components
+├── data/                 # Static datasets & reference constants
+├── lib/                  # Core business logic
+│   ├── carbon.ts         # Deterministic math & ROI engine
+│   ├── env.ts            # Zod runtime environment validation
+│   ├── rate-limit.ts     # Rate limiter (Redis or in-memory)
+│   └── validation/       # Zod schemas
+├── tests/                # Vitest unit tests & Playwright E2E/a11y suite
+├── types/                # Shared TypeScript definitions
+└── supabase_schema.sql   # Relational database schema & RLS policies
 ```
 
 ---
 
-## 🔒 Security & Best Practices (For the Senior Devs)
+## 🔒 Security & Engineering Standards
 
-We treated security and code quality as first-class citizens:
-1.  **Zero Secrets Committed:** All `.env` files are strictly ignored. `lib/env.ts` handles runtime validation with Zod.
-2.  **Server-Side AI Inference:** API keys (`GEMINI_API_KEY`) never leak to the client.
-3.  **Strict Linting:** 0 ESLint warnings. 0 TypeScript `any` types in the core data path.
-4.  **Accessibility (a11y):** Native `<fieldset>` and `<legend>` wrapping, `radiogroup` ARIA attributes, and high-contrast color tokens.
+- **Zero Secrets Committed:** All `.env` files are gitignored; [lib/env.ts](./lib/env.ts) validates required variables with Zod. Missing keys fail a Vercel production deployment and warn elsewhere.
+- **Nonce-Based Content Security Policy:** only scripts issued by the server for that response can run.
+- **Server-Side AI Inference:** `GEMINI_API_KEY` never leaves the server boundary.
+- **Strict Type & Lint Hygiene:** 0 ESLint warnings and strict TypeScript across core data paths.
+- **Accessibility First:** `radiogroup` ARIA roles, a focus-trapped dialog, reduced-motion support, and high-contrast color tokens verified with Axe.
 
 ---
 
 ## 🛠️ Local Setup & Commands
 
-### 1. Clone & Install Dependencies
+### 1. Clone & Install
 ```bash
 git clone https://github.com/di0206-innovator/Climbit.git
 cd Climbit
 npm install
 ```
 
-### 2. Environment Variables
-Duplicate `.env.example` to `.env.local` and populate your keys:
+### 2. Configure Environment Variables
+Create `.env.local` and populate your keys:
 ```env
 GEMINI_API_KEY=your-gemini-api-key-here
+# Optional: override the default model
+# GEMINI_MODEL=gemini-3.8-flash
+# Optional: public URL used in link previews
+# NEXT_PUBLIC_SITE_URL=https://climbit.vercel.app
+# Optional: Upstash Redis, to share rate limits across server instances
+# UPSTASH_REDIS_REST_URL=
+# UPSTASH_REDIS_REST_TOKEN=
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_key
 CLERK_SECRET_KEY=your_clerk_secret
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 ```
 
-### 3. Run Development Server
+### 3. Set Up the Database
+Run [supabase_schema.sql](./supabase_schema.sql) in the Supabase SQL Editor. It is safe to re-run, and existing deployments must re-run it to get new columns. In Clerk, create a JWT template named `supabase` that includes the claim `"role": "authenticated"`.
+
+### 4. Run Development Server
 ```bash
 npm run dev
 ```
 
-### 4. Run Test Suites
+### 5. Verify Build, Lint & Tests
 ```bash
-npx vitest run
-npx playwright test
+npm run lint
+npm run typecheck
+npm test
+npm run test:e2e
+npm run build
 ```
+
+---
+
+## 📄 License
+
+Distributed under the MIT License. See [LICENSE](./LICENSE) for details.

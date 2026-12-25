@@ -16,7 +16,7 @@ export default function Insights() {
         
         {/* Title */}
         <div className="space-y-3">
-          <Link href="/dashboard" className="inline-flex items-center gap-2 text-xs font-black text-slate-700 hover:text-emerald-600 transition-colors focus-visible:ring-3 focus-visible:ring-black rounded-lg p-1 outline-none">
+          <Link href="/dashboard" className="inline-flex items-center gap-2 text-xs font-black text-slate-700 hover:text-emerald-700 transition-colors focus-visible:ring-3 focus-visible:ring-black rounded-lg p-1 outline-none">
             <ArrowLeft className="h-4 w-4" />
             Back to Dashboard
           </Link>
@@ -49,22 +49,22 @@ export default function Insights() {
             </div>
             <h2 className="text-xl font-black text-slate-950">The Return-on-Investment (ROI) Formula</h2>
             <p className="text-slate-700 text-sm font-medium leading-relaxed">
-              To answer &ldquo;What is the single best action I should take next?&rdquo;, Climbit scores every catalog action using four weighted variables:
+              To answer &ldquo;What is the single best action I should take next?&rdquo;, Climbit scores every action that applies to your answers using four weighted variables:
             </p>
             <div className="space-y-3 bg-[#FFFDF5] p-4 rounded-xl border-3 border-black text-xs font-mono text-slate-950 shadow-[2px_2px_0px_0px_#000000]">
-              <p className="font-black text-[#00CC66]">ROI = (CarbonSavings * 0.45) + (Effort * 0.25) + (Cost * 0.20) + (Relevance * 0.10)</p>
+              <p className="font-black text-emerald-700">ROI = ((CarbonSavings * 0.45) + (Effort * 0.25) + (Cost * 0.20) + (Relevance * 0.10)) * Confidence * 10</p>
               <ul className="list-disc pl-5 space-y-2 font-sans font-semibold text-slate-700 mt-2">
                 <li>
-                  <strong className="text-slate-950">Carbon Savings (45% weight):</strong> Measures how much CO₂ (in kg/month) the action cuts. High-savings actions score higher.
+                  <strong className="text-slate-950">Carbon Savings (45% weight):</strong> Measures how much CO₂ (in kg/month) the action cuts, capped at what you emit in that category. High-savings actions score higher.
                 </li>
                 <li>
-                  <strong className="text-slate-950">Effort Score (25% weight):</strong> Reflects implementation friction. We prefer easy actions: <code className="font-mono text-[#00CC66] font-bold">low = 10 points</code>, <code className="font-mono text-slate-800">medium = 6 points</code>, <code className="font-mono text-[#FF5A60] font-bold">high = 3 points</code>.
+                  <strong className="text-slate-950">Effort Score (25% weight):</strong> Reflects implementation friction. We prefer easy actions: <code className="font-mono text-emerald-700 font-bold">low = 10 points</code>, <code className="font-mono text-slate-800">medium = 6 points</code>, <code className="font-mono text-red-700 font-bold">high = 3 points</code>.
                 </li>
                 <li>
-                  <strong className="text-slate-950">Cost Score (20% weight):</strong> Evaluates financial barriers. Free or cheap changes are preferred: <code className="font-mono text-[#00CC66] font-bold">low cost = 10 points</code>, <code className="font-mono text-[#FF5A60] font-bold">medium/high cost = 6/3 points</code>.
+                  <strong className="text-slate-950">Cost Score (20% weight):</strong> Evaluates financial barriers. Free or cheap changes are preferred: <code className="font-mono text-emerald-700 font-bold">low cost = 10 points</code>, <code className="font-mono text-red-700 font-bold">medium/high cost = 6/3 points</code>.
                 </li>
                 <li>
-                  <strong className="text-slate-950">Relevance (10% weight):</strong> Boosted up to <code className="font-mono text-[#00CC66] font-bold">10 points</code> if the action category targets your largest footprint category.
+                  <strong className="text-slate-950">Relevance (10% weight):</strong> Boosted up to <code className="font-mono text-emerald-700 font-bold">10 points</code> if the action category targets your largest footprint category.
                 </li>
               </ul>
             </div>
@@ -77,7 +77,7 @@ export default function Insights() {
             </div>
             <h2 className="text-xl font-black text-slate-950">How We Use Artificial Intelligence</h2>
             <p className="text-slate-700 text-sm font-medium leading-relaxed">
-              We leverage Gemini 1.5 Flash exclusively on the server side to improve readability. The AI translates our deterministic calculations and category metrics into a human-friendly climate persona description, custom challenge captions, and a weekly motivational tip. If the API key is not present, Climbit falls back instantly to a rule-based copy engine so your dashboard is never blank.
+              We leverage Google Gemini exclusively on the server side to improve readability. The AI translates our deterministic calculations and category metrics into a human-friendly climate persona description, custom challenge captions, and a weekly motivational tip. If the API key is not present, Climbit falls back instantly to a rule-based copy engine so your dashboard is never blank.
             </p>
           </div>
 

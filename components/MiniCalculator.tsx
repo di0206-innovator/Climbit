@@ -2,18 +2,23 @@
 
 import React, { useState } from 'react';
 import { Car, Bike, Train, Zap, Lightbulb, Plug, Sparkles, AlertCircle } from 'lucide-react';
+import { COMMUTE_EMISSIONS, ELECTRICITY_EMISSIONS, DIET_EMISSIONS, AC_EMISSIONS, DELIVERY_EMISSIONS, TRAVEL_EMISSIONS, getCarbonGrade } from '../lib/carbon';
 
 const COMMUTE_MODES = [
-  { id: 'walk_cycle', label: 'Walk / Cycle', val: 0, icon: Bike, desc: 'Zero emissions' },
-  { id: 'public_transit', label: 'Transit', val: 35, icon: Train, desc: 'Shared efficiency' },
-  { id: 'personal_vehicle', label: 'Drive Car', val: 180, icon: Car, desc: 'Fossil fuel burn' },
+  { id: 'walk_cycle', label: 'Walk / Cycle', val: COMMUTE_EMISSIONS.walk_cycle, icon: Bike, desc: 'Zero emissions' },
+  { id: 'public_transit', label: 'Transit', val: COMMUTE_EMISSIONS.public_transit, icon: Train, desc: 'Shared efficiency' },
+  { id: 'personal_vehicle', label: 'Drive Car', val: COMMUTE_EMISSIONS.personal_vehicle, icon: Car, desc: 'Fossil fuel burn' },
 ];
 
 const ELECTRICITY_PATTERNS = [
-  { id: 'low', label: 'Low', val: 60, icon: Plug, desc: 'Energy efficient' },
-  { id: 'medium', label: 'Medium', val: 130, icon: Lightbulb, desc: 'Average usage' },
-  { id: 'high', label: 'High', val: 260, icon: Zap, desc: 'Heavy appliance load' },
+  { id: 'low', label: 'Low', val: ELECTRICITY_EMISSIONS.low, icon: Plug, desc: 'Energy efficient' },
+  { id: 'medium', label: 'Medium', val: ELECTRICITY_EMISSIONS.medium, icon: Lightbulb, desc: 'Average usage' },
+  { id: 'high', label: 'High', val: ELECTRICITY_EMISSIONS.high, icon: Zap, desc: 'Heavy appliance load' },
 ];
+
+// Categories this calculator doesn't ask about use a light-user baseline
+const OTHER_EMISSIONS =
+  DIET_EMISSIONS.vegetarian + AC_EMISSIONS.low + DELIVERY_EMISSIONS.weekly + TRAVEL_EMISSIONS.rarely;
 
 export default function MiniCalculator() {
   const [commute, setCommute] = useState('personal_vehicle');
@@ -22,28 +27,16 @@ export default function MiniCalculator() {
   const commuteVal = COMMUTE_MODES.find(c => c.id === commute)?.val ?? 0;
   const electricityVal = ELECTRICITY_PATTERNS.find(e => e.id === electricity)?.val ?? 0;
 
-  // Add baseline average for other categories
-  const otherVal = 140; // diet (85) + AC (25) + delivery (18) + travel (12)
-  const monthlyTotal = commuteVal + electricityVal + otherVal;
+  const monthlyTotal = commuteVal + electricityVal + OTHER_EMISSIONS;
   const annualTotal = monthlyTotal * 12;
 
-  // Determine mock grade
-  let grade = 'B';
-  let gradeColor = '#FFD53D'; // yellow
-  let tip = 'Consider swapping 2 driving commutes with public transit.';
+  const { carbonGrade: grade, carbonGradeColor: gradeColor } = getCarbonGrade(monthlyTotal);
 
-  if (monthlyTotal <= 250) {
-    grade = 'A';
-    gradeColor = '#00CC66'; // green
-    tip = 'Fantastic baseline! Try reducing home appliance standby power next.';
-  } else if (monthlyTotal <= 400) {
-    grade = 'B';
-    gradeColor = '#FFD53D';
-    tip = 'Good! Upgrading to energy-efficient appliances will drop your footprint.';
-  } else {
-    grade = 'D';
-    gradeColor = '#FF5A60'; // red/pink
-    tip = 'Swap to renewable energy tariffs and turn off idle electronics.';
+  let tip = 'Low commute and power use. Diet and flights are the next places to look.';
+  if (commuteVal >= electricityVal && commuteVal > COMMUTE_EMISSIONS.public_transit) {
+    tip = 'Your commute is the biggest lever here. Try swapping some drives for public transit.';
+  } else if (electricityVal > ELECTRICITY_EMISSIONS.low) {
+    tip = 'Electricity is your biggest lever here. Consider a renewable tariff and switch off idle devices.';
   }
 
   return (
@@ -52,17 +45,17 @@ export default function MiniCalculator() {
       {/* LEFT: Inputs */}
       <div className="md:col-span-7 bg-white border-3 border-black p-6 rounded-3xl shadow-[5px_5px_0px_0px_#000000] flex flex-col justify-between space-y-6">
         <div>
-          <h3 className="text-xl font-black text-slate-950 mb-1 flex items-center gap-2">
+          <h2 className="text-xl font-black text-slate-950 mb-1 flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-[#FFD53D] fill-[#FFD53D]/25" aria-hidden="true" />
             Emissions Simulator
-          </h3>
+          </h2>
           <p className="text-xs text-slate-700 font-bold mb-6">
             Adjust your primary commute and electrical appliance usage to see the impact instantly.
           </p>
 
           {/* Commute Selector */}
           <div className="space-y-3 mb-6">
-            <span className="text-xs font-black uppercase tracking-wider text-slate-750 block">
+            <span className="text-xs font-black uppercase tracking-wider text-slate-700 block">
               1. Daily Transportation Mode
             </span>
             <div className="grid grid-cols-3 gap-3">
@@ -73,7 +66,8 @@ export default function MiniCalculator() {
                   <button
                     key={m.id}
                     onClick={() => setCommute(m.id)}
-                    className={`p-3 border-2 border-black rounded-xl text-left flex flex-col justify-between transition-all outline-none ${
+                    aria-pressed={isSelected}
+                    className={`p-3 border-2 border-black rounded-xl text-left flex flex-col justify-between transition-all outline-none focus-visible:ring-3 focus-visible:ring-black ${
                       isSelected 
                         ? 'bg-[#FFD53D] shadow-none translate-x-[1.5px] translate-y-[1.5px]' 
                         : 'bg-white hover:bg-slate-50 shadow-[2px_2px_0px_0px_#000000] hover:translate-y-[-1px]'
@@ -82,7 +76,7 @@ export default function MiniCalculator() {
                     <Icon className="h-5 w-5 mb-2" aria-hidden="true" />
                     <div>
                       <span className="text-xs font-extrabold block">{m.label}</span>
-                      <span className="text-[9px] text-slate-600 font-semibold leading-none">{m.desc}</span>
+                      <span className="text-[9px] text-slate-900 font-semibold leading-none">{m.desc}</span>
                     </div>
                   </button>
                 );
@@ -92,7 +86,7 @@ export default function MiniCalculator() {
 
           {/* Electricity Selector */}
           <div className="space-y-3">
-            <span className="text-xs font-black uppercase tracking-wider text-slate-750 block">
+            <span className="text-xs font-black uppercase tracking-wider text-slate-700 block">
               2. Home Electrical Usage
             </span>
             <div className="grid grid-cols-3 gap-3">
@@ -103,7 +97,8 @@ export default function MiniCalculator() {
                   <button
                     key={e.id}
                     onClick={() => setElectricity(e.id)}
-                    className={`p-3 border-2 border-black rounded-xl text-left flex flex-col justify-between transition-all outline-none ${
+                    aria-pressed={isSelected}
+                    className={`p-3 border-2 border-black rounded-xl text-left flex flex-col justify-between transition-all outline-none focus-visible:ring-3 focus-visible:ring-black ${
                       isSelected 
                         ? 'bg-[#00CC66] shadow-none translate-x-[1.5px] translate-y-[1.5px]' 
                         : 'bg-white hover:bg-slate-50 shadow-[2px_2px_0px_0px_#000000] hover:translate-y-[-1px]'
@@ -112,7 +107,7 @@ export default function MiniCalculator() {
                     <Icon className="h-5 w-5 mb-2" aria-hidden="true" />
                     <div>
                       <span className="text-xs font-extrabold block">{e.label}</span>
-                      <span className="text-[9px] text-slate-600 font-semibold leading-none">{e.desc}</span>
+                      <span className="text-[9px] text-slate-900 font-semibold leading-none">{e.desc}</span>
                     </div>
                   </button>
                 );
@@ -124,7 +119,7 @@ export default function MiniCalculator() {
         <div className="flex items-start gap-2 bg-[#FFFDF5] border-2 border-black p-3 rounded-xl">
           <AlertCircle className="h-4.5 w-4.5 text-[#B288FF] shrink-0 mt-0.5" aria-hidden="true" />
           <span className="text-[10px] text-slate-600 font-bold leading-normal">
-            Calculations include standard grid heating and baseline delivery footprints. Retake full onboarding for full 8-point accuracy.
+            Assumes a vegetarian diet, light AC use, weekly deliveries and few flights ({OTHER_EMISSIONS} kg). Answer all 8 questions for your own estimate.
           </span>
         </div>
       </div>

@@ -36,7 +36,8 @@ export const createClerkSupabaseClient = (clerkToken: string) => {
 
 /**
  * Loads the user profile data from Supabase for the authenticated user.
- * Falls back gracefully to null if Supabase is unconfigured or user has no row.
+ * Returns null if Supabase is unconfigured or the user has no row. Throws if the
+ * request fails, so callers never mistake an outage for a new user.
  * 
  * @param clerkToken The authenticated Clerk session token
  * @param userId The unique user ID from Clerk
@@ -56,8 +57,7 @@ export async function loadUserProfile(clerkToken: string, userId: string) {
     .single();
 
   if (error && error.code !== 'PGRST116') { // PGRST116 = no rows returned
-    console.error('Error loading profile from Supabase:', error);
-    return null;
+    throw new Error(`Error loading profile from Supabase: ${error.message}`);
   }
   return data || null;
 }
@@ -69,11 +69,11 @@ export async function loadUserProfile(clerkToken: string, userId: string) {
  * @param clerkToken The authenticated Clerk session token
  * @param userId The unique user ID from Clerk
  * @param payload The fields to save/merge in the profile record
- * @returns Promise resolving when the transaction finishes
+ * @returns true if saved, false if Supabase is unconfigured or rejected the write
  */
-export async function saveUserProfile(clerkToken: string, userId: string, payload: Record<string, unknown>) {
+export async function saveUserProfile(clerkToken: string, userId: string, payload: Record<string, unknown>): Promise<boolean> {
   if (!isSupabaseConfigured()) {
-    return;
+    return false;
   }
 
   const client = createClerkSupabaseClient(clerkToken);
@@ -87,5 +87,7 @@ export async function saveUserProfile(clerkToken: string, userId: string, payloa
 
   if (error) {
     console.error('Error saving profile to Supabase:', error);
+    return false;
   }
+  return true;
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { twMerge } from 'tailwind-merge';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
@@ -25,7 +26,7 @@ export const Button = React.forwardRef<HTMLElement, ButtonProps>(
       lg: 'px-7 py-3.5 text-base',
     };
 
-    const classes = `${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`;
+    const classes = twMerge(baseStyles, variants[variant], sizes[size], className);
 
     if (href) {
       // Omit button-only attributes to prevent warnings on anchor elements

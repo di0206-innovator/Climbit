@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { getUserId } from '../../lib/auth';
-import { rateLimit } from '../../lib/rate-limit';
+import { checkRateLimit } from '../../lib/rate-limit';
 import { OnboardingAnswers } from '../../types';
 import { calculateFootprint, rankActions } from '../../lib/carbon';
 import { onboardingSchema } from '../../lib/validation/schemas';
@@ -11,18 +11,20 @@ import {
   generateRecommendationExplanation, 
   generateObjectionHandler, 
   generateShareCaption, 
-  generateWeeklyReflection,
+  generateWeeklyReflection
+} from '../../lib/gemini';
+import type {
   ProfileSummary,
   RecommendationExplanation,
   ObjectionHandler,
   ShareCaption,
   WeeklyReflection
-} from '../../lib/gemini';
+} from '../../lib/validation/ai';
 
 export async function getProfileSummaryAction(answers: OnboardingAnswers): Promise<ProfileSummary> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
   // Input validation
   const validation = onboardingSchema.safeParse(answers);
@@ -35,7 +37,7 @@ export async function getProfileSummaryAction(answers: OnboardingAnswers): Promi
 export async function getRecommendationExplanationAction(answers: OnboardingAnswers, actionId: string): Promise<RecommendationExplanation> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
   // Input validation
   const validation = onboardingSchema.safeParse(answers);
@@ -53,7 +55,7 @@ export async function getRecommendationExplanationAction(answers: OnboardingAnsw
 export async function getObjectionHandlerAction(answers: OnboardingAnswers, rejectedActionId: string): Promise<ObjectionHandler> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
   // Input validation
   const validation = onboardingSchema.safeParse(answers);
@@ -72,7 +74,7 @@ export async function getObjectionHandlerAction(answers: OnboardingAnswers, reje
 export async function getShareCaptionAction(answers: OnboardingAnswers, personaTitle: string, topActionTitle: string): Promise<ShareCaption> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
   // Input validation
   const validation = onboardingSchema.safeParse(answers);
@@ -81,13 +83,16 @@ export async function getShareCaptionAction(answers: OnboardingAnswers, personaT
   if (!validation.success || !personaValidation.success || !actionValidation.success) throw new Error('Invalid input data');
 
   const footprint = calculateFootprint(validation.data);
-  return generateShareCaption(personaValidation.data, actionValidation.data, footprint);
+  // The title comes from the share URL, so only accept ones from our own catalog
+  const ranked = rankActions(validation.data, footprint);
+  const topAction = ranked.find((a) => a.title === actionValidation.data) ?? ranked[0];
+  return generateShareCaption(personaValidation.data, topAction.title, footprint);
 }
 
 export async function getWeeklyReflectionAction(answers: OnboardingAnswers, completedMilestones: number, totalMilestones: number): Promise<WeeklyReflection> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
   // Input validation
   const validation = onboardingSchema.safeParse(answers);

@@ -8,6 +8,10 @@ const envSchema = z.object({
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional().or(z.literal('')),
 });
 
+/**
+ * Validates environment variables. A Vercel production deployment with missing
+ * keys fails; local and CI builds only warn, so they work without secrets.
+ */
 export function validateEnv() {
   const parsed = envSchema.safeParse({
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
@@ -18,6 +22,10 @@ export function validateEnv() {
   });
 
   if (!parsed.success) {
+    if (process.env.VERCEL_ENV === 'production') {
+      const details = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+      throw new Error(`Invalid environment configuration: ${details}`);
+    }
     console.warn('\n⚠️  [Climbit Warning] ENVIRONMENT CONFIGURATION ISSUES DETECTED:');
     parsed.error.issues.forEach((issue) => {
       console.warn(`   - ${issue.path.join('.')}: ${issue.message}`);

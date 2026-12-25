@@ -95,7 +95,7 @@ export default function CarbonOverview() {
                 Persona: {profileSummary ? profileSummary.personaTitle : (footprint.personaTitle || 'Loading...')}
               </span>
             </div>
-            <p className="text-xs text-slate-750 font-semibold leading-relaxed">
+            <p className="text-xs text-slate-700 font-semibold leading-relaxed">
               {profileSummary ? profileSummary.personaSummary : (footprint.personaSummary || 'Analyzing your footprint...')}
             </p>
           </div>

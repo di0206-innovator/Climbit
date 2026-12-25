@@ -1,4 +1,4 @@
-import { OnboardingAnswers, FootprintResult, FootprintCategory, RecommendationResult, SimulatorResult, ChallengeResult } from '../types';
+import { ActionItem, OnboardingAnswers, FootprintResult, FootprintCategory, RecommendationResult, SimulatorResult, ChallengeResult } from '../types';
 import { ACTIONS_CATALOG } from '../data/actions';
 
 // Base emissions in kg CO2 per month
@@ -41,6 +41,21 @@ export const TRAVEL_EMISSIONS = {
   occasionally: 85,
   frequently: 260,
 };
+
+/** Maps a monthly total (kg CO2) to its grade, label and colour. */
+export function getCarbonGrade(monthlyTotal: number) {
+  const grade = (carbonGrade: string, carbonGradeLabel: string, carbonGradeColor: string) => ({
+    carbonGrade,
+    carbonGradeLabel,
+    carbonGradeColor,
+  });
+  if (monthlyTotal <= 100) return grade('A+', 'Eco-Champion', '#00CC66');
+  if (monthlyTotal <= 200) return grade('A', 'Low Footprint', '#00CC66');
+  if (monthlyTotal <= 350) return grade('B', 'Eco-Conscious', '#FFD53D');
+  if (monthlyTotal <= 500) return grade('C', 'Average Consumer', '#FFD53D');
+  if (monthlyTotal <= 750) return grade('D', 'High Footprint', '#FF7E40');
+  return grade('F', 'Carbon Intensive', '#FF5A60');
+}
 
 /**
  * Calculates the total monthly and annual carbon footprint based on the user's questionnaire answers.
@@ -125,36 +140,7 @@ export function calculateFootprint(answers: OnboardingAnswers): FootprintResult 
   // Local fallback persona definitions
   const fallbacks = getFallbackPersona(answers);
 
-  // Calculate overall carbon grade
-  let carbonGrade = 'B';
-  let carbonGradeLabel = 'Eco-Conscious';
-  let carbonGradeColor = '#FFD53D'; // yellow
-
-  if (monthlyTotal <= 100) {
-    carbonGrade = 'A+';
-    carbonGradeLabel = 'Eco-Champion';
-    carbonGradeColor = '#00CC66'; // green
-  } else if (monthlyTotal <= 200) {
-    carbonGrade = 'A';
-    carbonGradeLabel = 'Low Footprint';
-    carbonGradeColor = '#00CC66'; // green
-  } else if (monthlyTotal <= 350) {
-    carbonGrade = 'B';
-    carbonGradeLabel = 'Eco-Conscious';
-    carbonGradeColor = '#FFD53D'; // yellow
-  } else if (monthlyTotal <= 500) {
-    carbonGrade = 'C';
-    carbonGradeLabel = 'Average Consumer';
-    carbonGradeColor = '#FFD53D'; // yellow
-  } else if (monthlyTotal <= 750) {
-    carbonGrade = 'D';
-    carbonGradeLabel = 'High Footprint';
-    carbonGradeColor = '#FF7E40'; // orange
-  } else {
-    carbonGrade = 'F';
-    carbonGradeLabel = 'Carbon Intensive';
-    carbonGradeColor = '#FF5A60'; // red
-  }
+  const { carbonGrade, carbonGradeLabel, carbonGradeColor } = getCarbonGrade(monthlyTotal);
 
   // Calculate individual category grades
   const categoryGrades = categories.map(cat => {
@@ -272,8 +258,15 @@ export function calculateFootprint(answers: OnboardingAnswers): FootprintResult 
   };
 }
 
+/** Whether the action makes sense for this user, e.g. no "swap cabs" for someone who walks. */
+export function isApplicable(action: ActionItem, answers: OnboardingAnswers): boolean {
+  return Object.entries(action.requires ?? {}).every(([key, allowed]) =>
+    (allowed as string[]).includes(answers[key as keyof OnboardingAnswers]),
+  );
+}
+
 /**
- * Ranks all available recommendation action items based on a custom Return-on-Investment (ROI) score.
+ * Ranks the recommendation action items that apply to the user based on a custom Return-on-Investment (ROI) score.
  * ROI is computed dynamically considering carbon savings, money savings, effort level, cost, and relevance
  * to the user's highest footprint drivers.
  * 
@@ -290,10 +283,16 @@ export function rankActions(
   const primaryDriver = sortedCategories[0]?.name;
   const secondaryDriver = sortedCategories[1]?.name;
 
-  // Max carbon savings in catalog is 160
-  const maxSavings = 160;
+  const maxSavings = Math.max(...ACTIONS_CATALOG.map((action) => action.baseCarbonSavings));
 
-  const ranked = ACTIONS_CATALOG.map((action) => {
+  const ranked = ACTIONS_CATALOG.filter((action) => isApplicable(action, answers)).map((catalogAction) => {
+    // An action can't save more than the user emits in its category
+    const emitted = footprint.categories.find((c) => c.name === catalogAction.category)?.value ?? 0;
+    const action = {
+      ...catalogAction,
+      baseCarbonSavings: Math.min(catalogAction.baseCarbonSavings, emitted),
+    };
+
     // 1. Carbon Savings Score (0-10)
     const carbonScore = (action.baseCarbonSavings / maxSavings) * 10;
 
@@ -346,7 +345,7 @@ export function rankActions(
 
 /**
  * Simulates real-time carbon and financial savings based on the user's selected eco-friendly actions.
- * Ensures that carbon savings for any single action do not exceed the user's calculated category emission.
+ * Combined savings within a category are capped at the user's emissions for that category.
  * 
  * @param footprint The user's baseline footprint details.
  * @param activeActionIds Array of selected action item IDs to simulate.
@@ -356,23 +355,24 @@ export function simulateHabits(
   footprint: FootprintResult,
   activeActionIds: string[]
 ): SimulatorResult {
-  let monthlyReduction = 0;
+  const savingsByCategory = new Map<string, number>();
   let moneySaved = 0;
 
-  activeActionIds.forEach((id) => {
+  new Set(activeActionIds).forEach((id) => {
     const action = ACTIONS_CATALOG.find((a) => a.id === id);
-    if (action) {
-      // Find corresponding category emission to caps
-      const cat = footprint.categories.find((c) => c.name === action.category);
-      if (cat) {
-        // Savings cannot exceed the actual category emission value
-        const actualSavings = Math.min(action.baseCarbonSavings, cat.value);
-        monthlyReduction += actualSavings;
-      } else {
-        monthlyReduction += action.baseCarbonSavings;
-      }
-      moneySaved += action.baseMoneySavings;
-    }
+    if (!action) return;
+    savingsByCategory.set(
+      action.category,
+      (savingsByCategory.get(action.category) ?? 0) + action.baseCarbonSavings,
+    );
+    moneySaved += action.baseMoneySavings;
+  });
+
+  // Combined savings in a category cannot exceed what that category emits
+  let monthlyReduction = 0;
+  savingsByCategory.forEach((savings, name) => {
+    const emitted = footprint.categories.find((c) => c.name === name)?.value ?? 0;
+    monthlyReduction += Math.min(savings, emitted);
   });
 
   const originalFootprint = footprint.monthlyTotal;
@@ -396,22 +396,7 @@ export function simulateHabits(
  * @returns ChallengeResult containing challenge details, 4 weekly milestones, and badge criteria.
  */
 export function generateChallenge(answers: OnboardingAnswers, topActions: RecommendationResult[]): ChallengeResult {
-  // Grab top 4 unique actions to make a 4-week challenge
   const selectedActions = topActions.slice(0, 4);
-  
-  // Ensure we have at least 4 items
-  while (selectedActions.length < 4 && ACTIONS_CATALOG.length > selectedActions.length) {
-    const fallback = ACTIONS_CATALOG.find(a => !selectedActions.some(s => s.id === a.id));
-    if (fallback) {
-      selectedActions.push({
-        ...fallback,
-        roiScore: 50,
-        relevanceReason: 'Fallback milestone action.'
-      });
-    } else {
-      break;
-    }
-  }
 
   const milestones = selectedActions.map((action, idx) => ({
     week: idx + 1,
@@ -508,9 +493,13 @@ function getFallbackPersona(answers: OnboardingAnswers) {
   let personaTitle = 'Balanced Trailblazer';
   let personaSummary = 'You maintain a balanced carbon footprint with moderate emissions across categories. Small tweaks will have a large cumulative effect.';
   let coachTips = [
-    'Select one high-impact habit (like switching 2 meals to plant-based) to start your sprint.',
+    answers.dietPattern === 'flexitarian' || answers.dietPattern === 'meat_heavy'
+      ? 'Select one high-impact habit (like switching 2 meals to plant-based) to start your sprint.'
+      : 'Plan your weekly groceries so less food goes to waste.',
     'Unplug vampire appliances (chargers, consoles) when they are not actively in use.',
-    'Consider walking or biking for all local trips under 2 kilometers.'
+    answers.commuteMode === 'walk_cycle'
+      ? 'Keep walking and cycling, and bundle online orders to cut delivery trips.'
+      : 'Consider walking or biking for all local trips under 2 kilometers.'
   ];
 
   // 1. Eco-Guardian Combo
@@ -548,11 +537,13 @@ function getFallbackPersona(answers: OnboardingAnswers) {
     (answers.commuteMode === 'cab' || answers.commuteMode === 'personal_vehicle')
   ) {
     personaTitle = 'The Jet-Set Explorer';
-    personaSummary = 'Frequent flights make aviation the dominant component of your carbon footprint. Even if you walk to work, high-altitude emissions compound very quickly.';
+    personaSummary = 'Frequent flights make aviation the dominant component of your carbon footprint. High-altitude emissions compound very quickly.';
     coachTips = [
       'Try replacing one domestic flight per year with a high-speed train, or bundle travel plans to avoid unnecessary flights.',
       'Transition to a hybrid/electric vehicle or utilize public transit for daily commutes.',
-      'Install a programmable thermostat to optimize AC temperature when you are away.'
+      answers.acUsageProxy === 'none'
+        ? 'Switch off appliances at the wall before you leave for a trip.'
+        : 'Install a programmable thermostat to optimize AC temperature when you are away.'
     ];
   }
   // 4. Power-Hungry Telecommuter Combo
@@ -565,7 +556,9 @@ function getFallbackPersona(answers: OnboardingAnswers) {
     personaSummary = 'By working or staying at home, you save transportation emissions, but heavy appliance loads and cooling drive up home grid demand.';
     coachTips = [
       'Use smart power strips to completely cut standby power from home office gear.',
-      'Set your air conditioner to 24°C instead of 18°C and use ceiling fans to circulate air.',
+      answers.acUsageProxy === 'none'
+        ? 'Run washing machines and dishwashers only with full loads.'
+        : 'Set your air conditioner to 24°C instead of 18°C and use ceiling fans to circulate air.',
       'Inquire about energy audits to check wall insulation and draft seals around doors.'
     ];
   }

@@ -4,16 +4,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Calendar, Bike, Bus, Car, Truck, Carrot, Egg, Soup, Drumstick, Wind, Snowflake, Zap, Package, ShoppingBag, Train, Plane, Map, Info } from 'lucide-react';
 import Button from '../ui/button';
 import { useClimbitStore } from '../../lib/store';
-import { OnboardingAnswers, FootprintHistoryEntry } from '../../types';
+import { OnboardingAnswers } from '../../types';
 import { calculateFootprint } from '../../lib/carbon';
+import { currentMonth, recordMonth } from '../../lib/history';
 
 interface LogFootprintModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onLogged: (newHistory: FootprintHistoryEntry[]) => void;
 }
 
-export default function LogFootprintModal({ isOpen, onClose, onLogged }: LogFootprintModalProps) {
+export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModalProps) {
   const store = useClimbitStore();
   const currentAnswers = store.answers;
 
@@ -26,14 +26,13 @@ export default function LogFootprintModal({ isOpen, onClose, onLogged }: LogFoot
   const [travel, setTravel] = useState<OnboardingAnswers['travelFrequency']>('rarely');
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Load current profile settings as defaults
   useEffect(() => {
     if (isOpen) {
       // Default to current month
-      const d = new Date();
-      const defaultDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      setDate(defaultDate);
+      setDate(currentMonth());
 
       if (currentAnswers) {
         setCommute(currentAnswers.commuteMode);
@@ -43,19 +42,36 @@ export default function LogFootprintModal({ isOpen, onClose, onLogged }: LogFoot
         setDelivery(currentAnswers.deliveryFrequency);
         setTravel(currentAnswers.travelFrequency);
       }
-      
-      // Accessibility focus trap
-      setTimeout(() => {
-        closeButtonRef.current?.focus();
-      }, 50);
     }
   }, [isOpen, currentAnswers]);
+
+  // Move focus into the dialog, and back to where it was on close
+  useEffect(() => {
+    if (!isOpen) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
+    return () => previouslyFocused?.focus();
+  }, [isOpen]);
 
   // Handle escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
+      } else if (e.key === 'Tab') {
+        // Keep focus inside the dialog
+        const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), select');
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const inside = dialogRef.current?.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === first)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     if (isOpen) {
@@ -80,11 +96,6 @@ export default function LogFootprintModal({ isOpen, onClose, onLogged }: LogFoot
   };
 
   const handleSave = () => {
-    if (!date) {
-      alert('Please select a month.');
-      return;
-    }
-
     const payloadAnswers: OnboardingAnswers = {
       role: currentAnswers?.role || 'other',
       livingStyle: currentAnswers?.livingStyle || 'independent',
@@ -99,20 +110,7 @@ export default function LogFootprintModal({ isOpen, onClose, onLogged }: LogFoot
     // Calculate footprint using current carbon formulas
     const result = calculateFootprint(payloadAnswers);
 
-    const newEntry: FootprintHistoryEntry = {
-      id: `hist-${date}-${Math.random().toString(36).substr(2, 9)}`,
-      date,
-      monthlyTotal: result.monthlyTotal,
-      answers: payloadAnswers
-    };
-
-    // Filter out previous record of same date, insert new one, sort
-    const existingHistory = [...store.history];
-    const filtered = existingHistory.filter((h) => h.date !== date);
-    const updated = [...filtered, newEntry].sort((a, b) => a.date.localeCompare(b.date));
-
-    store.setHistory(updated);
-    onLogged(updated);
+    store.setHistory(recordMonth(store.history, date, result.monthlyTotal, payloadAnswers));
     onClose();
   };
 
@@ -123,7 +121,7 @@ export default function LogFootprintModal({ isOpen, onClose, onLogged }: LogFoot
       aria-modal="true"
       aria-labelledby="modal-title"
     >
-      <div className="relative w-full max-w-lg bg-white border-3 border-black rounded-3xl shadow-[5px_5px_0px_0px_#000000] p-6 max-h-[90vh] overflow-y-auto space-y-5">
+      <div ref={dialogRef} className="relative w-full max-w-lg bg-white border-3 border-black rounded-3xl shadow-[5px_5px_0px_0px_#000000] p-6 max-h-[90vh] overflow-y-auto space-y-5">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b-2 border-black pb-3">

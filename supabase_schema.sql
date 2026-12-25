@@ -1,7 +1,8 @@
 -- supabase_schema.sql
--- Run this script in the Supabase SQL Editor
+-- Run this script in the Supabase SQL Editor.
+-- It is safe to re-run: existing tables are migrated in place and no data is dropped.
 
--- 1. Create a custom function to get the Clerk User ID from the JWT token
+-- 1. Helper that reads the Clerk User ID from the JWT
 create or replace function requesting_user_id()
 returns text
 language sql stable
@@ -9,38 +10,51 @@ as $$
   select nullif(current_setting('request.jwt.claims', true)::json->>'sub', '')::text;
 $$;
 
--- 2. Create the user_profiles table
-create table user_profiles (
+-- 2. User profiles
+create table if not exists user_profiles (
   id text primary key, -- Clerk User ID
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
   answers_json jsonb,
   footprint_json jsonb,
   challenge_json jsonb,
   ranked_actions_json jsonb,
   selected_actions text[] default '{}',
   completed_milestones int[] default '{}',
-  history_json jsonb default '[]'::jsonb
+  history_json jsonb default '[]'::jsonb,
+  activity_log_json jsonb default '[]'::jsonb
 );
 
--- 3. Enable RLS
+-- 3. Migrations for existing deployments
+alter table user_profiles add column if not exists history_json jsonb default '[]'::jsonb;
+alter table user_profiles add column if not exists activity_log_json jsonb default '[]'::jsonb;
+alter table user_profiles add column if not exists updated_at timestamp with time zone default timezone('utc'::text, now()) not null;
+
+-- 4. Row Level Security
+-- The Clerk "supabase" JWT template must include the claim "role": "authenticated".
 alter table user_profiles enable row level security;
 
--- 4. Create RLS Policies
+drop policy if exists "Users can read their own profile." on user_profiles;
 create policy "Users can read their own profile."
   on user_profiles for select
+  to authenticated
   using ( requesting_user_id() = id );
 
+drop policy if exists "Users can insert their own profile." on user_profiles;
 create policy "Users can insert their own profile."
   on user_profiles for insert
+  to authenticated
   with check ( requesting_user_id() = id );
 
+drop policy if exists "Users can update their own profile." on user_profiles;
 create policy "Users can update their own profile."
   on user_profiles for update
-  using ( requesting_user_id() = id );
+  to authenticated
+  using ( requesting_user_id() = id )
+  with check ( requesting_user_id() = id );
 
+drop policy if exists "Users can delete their own profile." on user_profiles;
 create policy "Users can delete their own profile."
   on user_profiles for delete
+  to authenticated
   using ( requesting_user_id() = id );
-
--- 5. Migration statement for existing deployments
-alter table user_profiles add column if not exists history_json jsonb default '[]'::jsonb;

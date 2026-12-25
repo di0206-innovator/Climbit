@@ -22,6 +22,8 @@ export default function FootprintChart({ categories }: FootprintChartProps) {
       value: Math.round(c.value),
     }));
 
+  const summary = `Monthly emissions by category: ${data.map((d) => `${d.name}, ${d.value} kg CO₂`).join('; ')}.`;
+
   const CustomTooltip = ({
     active,
     payload,
@@ -33,7 +35,7 @@ export default function FootprintChart({ categories }: FootprintChartProps) {
       return (
         <div className="bg-white px-3.5 py-2.5 rounded-xl border-3 border-black shadow-[3px_3px_0px_0px_#000000] text-xs">
           <p className="font-extrabold text-slate-950 mb-1">{payload[0].payload.name}</p>
-          <p className="text-[#00CC66] font-extrabold">
+          <p className="text-emerald-700 font-extrabold">
             {payload[0].value} kg CO₂ / month
           </p>
         </div>
@@ -43,16 +45,15 @@ export default function FootprintChart({ categories }: FootprintChartProps) {
   };
 
   if (!mounted) {
-    return <div className="w-full h-[260px] md:h-[300px]" role="img" aria-label="Carbon footprint emission breakdown chart" />;
+    return <div className="w-full h-[260px] md:h-[300px]" role="img" aria-label={summary} />;
   }
 
   return (
-    <div className="w-full h-[260px] md:h-[300px]" role="img" aria-label="Carbon footprint emission breakdown chart">
-      <ResponsiveContainer width="99%" height="100%" minHeight={200}>
+    <div className="w-full h-[260px] md:h-[300px]" role="img" aria-label={summary}>
+      <ResponsiveContainer width="99%" height="100%" minHeight={200} initialDimension={{ width: 500, height: 300 }}>
         <BarChart
+          accessibilityLayer={false}
           data={data}
-          width={500}
-          height={300}
           layout="vertical"
           margin={{ top: 10, right: 10, left: -10, bottom: 5 }}
         >

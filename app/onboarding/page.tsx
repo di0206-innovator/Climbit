@@ -7,16 +7,17 @@ import {
   GraduationCap, Briefcase, User, Home, Building2, School, 
   Bike, Bus, Car, Carrot, Egg, Soup, Drumstick,
   Package, ShoppingBag, Truck, Zap, Train, Plane, Map,
-  Wind, Snowflake, Sparkles, ArrowLeft
+  Wind, Snowflake, ArrowLeft, ArrowRight, Pencil
 } from 'lucide-react';
 import Button from '../../components/ui/button';
 import Progress from '../../components/ui/progress';
-import { OnboardingAnswers, FootprintHistoryEntry } from '../../types';
+import { OnboardingAnswers } from '../../types';
 import { onboardingSchema } from '../../lib/validation/schemas';
 import { calculateFootprint, rankActions, generateChallenge } from '../../lib/carbon';
 import { saveUserProfile } from '../../lib/supabase';
+import { ANSWERS_KEY, markSynced, reconcileOwner } from '../../lib/session';
 import { useClimbitStore } from '../../lib/store';
-import { generateMockHistory } from '../../lib/history';
+import { currentMonth, recordMonth, removeSampleHistory } from '../../lib/history';
 
 interface QuestionOption {
   value: string;
@@ -121,12 +122,16 @@ const QUESTIONS: Question[] = [
 
 export default function Onboarding() {
   const router = useRouter();
-  const { userId, getToken } = useAuth();
+  const { isLoaded, userId, getToken } = useAuth();
   const setOnboardingStep = useClimbitStore((state) => state.setOnboardingStep);
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Partial<OnboardingAnswers>>({});
   const [loading, setLoading] = useState(false);
-  const [loadingStep, setLoadingStep] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  // Set while changing one answer from the review screen
+  const [editing, setEditing] = useState(false);
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const optionsRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Sync step count with global header
@@ -134,50 +139,45 @@ export default function Onboarding() {
     setOnboardingStep(currentStep);
   }, [currentStep, setOnboardingStep]);
 
-  // Loading screen steps simulator
-  useEffect(() => {
-    if (!loading) return;
-    const interval = setInterval(() => {
-      setLoadingStep((prev) => (prev < 3 ? prev + 1 : prev));
-    }, 900);
-    return () => clearInterval(interval);
-  }, [loading]);
+  const isReview = currentStep === QUESTIONS.length;
+  const question = QUESTIONS[Math.min(currentStep, QUESTIONS.length - 1)];
+  const progressPercent = Math.round((currentStep / QUESTIONS.length) * 100);
 
-  const loadingMessages = [
-    'Parsing lifestyle responses...',
-    'Correlating regional agricultural lifecycle factors...',
-    'Evaluating transport grid carbon intensity...',
-    'Formulating personalized 30-day carbon roadmap...'
-  ];
-
-  const question = QUESTIONS[currentStep];
-  const progressPercent = Math.round(((currentStep + 1) / QUESTIONS.length) * 100);
+  useEffect(() => () => {
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+  }, []);
 
   // Focus on the first option when step changes to support keyboard navigation
   useEffect(() => {
-    if (optionsRefs.current[0]) {
-      optionsRefs.current[0].focus();
-    }
+    if (currentStep === QUESTIONS.length) reviewHeadingRef.current?.focus();
+    else optionsRefs.current[0]?.focus();
   }, [currentStep]);
 
-  const handleSelect = (value: string) => {
-    const updatedAnswers = { ...answers, [question.key]: value };
-    setAnswers(updatedAnswers);
+  const goTo = (step: number) => {
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    setCurrentStep(step);
+  };
 
-    // Auto-advance with a slight delay for better touch/click feedback
-    setTimeout(() => {
-      if (currentStep < QUESTIONS.length - 1) {
-        setCurrentStep((prev) => prev + 1);
-      } else {
-        handleSubmit(updatedAnswers as OnboardingAnswers);
-      }
-    }, 150);
+  const handleNext = () => {
+    goTo(editing ? QUESTIONS.length : currentStep + 1);
+    setEditing(false);
+  };
+
+  const handleSelect = (value: string) => {
+    setAnswers({ ...answers, [question.key]: value });
+    // Auto-advance after a short pause so the selection is visible
+    if (advanceTimer.current) clearTimeout(advanceTimer.current);
+    advanceTimer.current = setTimeout(handleNext, 150);
+  };
+
+  const handleEdit = (step: number) => {
+    setEditing(true);
+    goTo(step);
   };
 
   const handleBack = () => {
-    if (currentStep > 0) {
-      setCurrentStep((prev) => prev - 1);
-    }
+    setEditing(false);
+    if (currentStep > 0) goTo(currentStep - 1);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent, idx: number, value: string) => {
@@ -198,44 +198,41 @@ export default function Onboarding() {
     }
   };
 
-  const handleSubmit = async (finalAnswers: OnboardingAnswers) => {
+  const handleSubmit = async () => {
     // Validate with Zod schema
-    const validation = onboardingSchema.safeParse(finalAnswers);
+    const validation = onboardingSchema.safeParse(answers);
     if (!validation.success) {
-      alert('Some inputs were invalid. Please review your answers.');
+      setError('Some answers are missing. Please review them and try again.');
       return;
     }
+    const finalAnswers = validation.data;
 
+    setError(null);
     setLoading(true);
-    setLoadingStep(0);
 
     try {
       // Always save answers locally for immediate UX
-      localStorage.setItem('climbit_answers', JSON.stringify(finalAnswers));
+      if (isLoaded) reconcileOwner(userId);
+      localStorage.setItem(ANSWERS_KEY, JSON.stringify(finalAnswers));
+      markSynced(false);
 
       const calculatedFootprint = calculateFootprint(finalAnswers);
       const ranked = rankActions(finalAnswers, calculatedFootprint);
       const generatedChallenge = generateChallenge(finalAnswers, ranked);
 
-      // Generate history
-      let currentHistory = useClimbitStore.getState().history;
-      if (!currentHistory || currentHistory.length === 0) {
-        currentHistory = generateMockHistory(finalAnswers, calculatedFootprint.monthlyTotal);
-      } else {
-        const d = new Date();
-        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        const newEntry: FootprintHistoryEntry = {
-          id: `hist-${dateStr}-${Math.random().toString(36).substr(2, 9)}`,
-          date: dateStr,
-          monthlyTotal: calculatedFootprint.monthlyTotal,
-          answers: finalAnswers
-        };
-        const filtered = currentHistory.filter((h) => h.date !== dateStr);
-        currentHistory = [...filtered, newEntry].sort((a, b) => a.date.localeCompare(b.date));
-      }
+      const currentHistory = recordMonth(
+        removeSampleHistory(useClimbitStore.getState().history),
+        currentMonth(),
+        calculatedFootprint.monthlyTotal,
+        finalAnswers,
+      );
 
       // Save to global store
+      const selected = ranked.length > 0 ? [ranked[0].id] : [];
       useClimbitStore.getState().setHistory(currentHistory);
+      useClimbitStore.getState().setSelectedActions(selected);
+      // AI text from an earlier attempt no longer matches
+      useClimbitStore.setState({ profileSummary: null, recExplanation: null, objection: null, weeklyReflection: null });
 
       // If authenticated, sync to Supabase
       if (userId) {
@@ -247,21 +244,19 @@ export default function Onboarding() {
           // Silently ignore to prevent console errors.
         }
         if (token) {
-          await saveUserProfile(token, userId, {
+          const saved = await saveUserProfile(token, userId, {
             answers_json: finalAnswers,
             footprint_json: calculatedFootprint,
             challenge_json: generatedChallenge,
             ranked_actions_json: ranked,
-            selected_actions: ranked.length > 0 ? [ranked[0].id] : [],
+            selected_actions: selected,
             history_json: currentHistory
           });
+          if (saved) markSynced(true);
         }
       }
-      
-      // Keep loading on screen briefly for animated checkpoints
-      await new Promise((resolve) => setTimeout(resolve, 3800));
     } catch (err) {
-      console.error('Error calculating AI insights during onboarding:', err);
+      console.error('Error saving onboarding answers:', err);
     } finally {
       setLoading(false);
       router.push('/dashboard');
@@ -273,38 +268,51 @@ export default function Onboarding() {
       {/* Main Flow */}
       <main className="flex-1 flex flex-col justify-center items-center px-4 py-8 max-w-4xl mx-auto w-full">
         {loading ? (
-          <div className="flex flex-col items-center justify-center space-y-6 text-center animate-fade-in bg-white border-3 border-black p-10 rounded-3xl shadow-[5px_5px_0px_0px_#000000] max-w-md w-full relative overflow-hidden">
-            <div className="absolute inset-0 bg-[radial-gradient(rgba(0,0,0,0.04)_1.5px,transparent_1.5px)] bg-[size:16px_16px] pointer-events-none" />
-            <div className="relative flex items-center justify-center">
-              <div className="h-16 w-16 rounded-full border-4 border-black border-t-[#00CC66] border-r-[#B288FF] animate-spin" />
-              <Sparkles className="absolute h-6 w-6 text-[#FFD53D] animate-pulse" />
+          <div role="status" className="flex flex-col items-center gap-3">
+            <div className="h-10 w-10 border-4 border-black border-t-[#00CC66] rounded-full animate-spin" />
+            <span className="font-extrabold text-sm">Saving your answers...</span>
+          </div>
+        ) : isReview ? (
+          <div className="w-full max-w-2xl space-y-6">
+            <div>
+              <h1 ref={reviewHeadingRef} tabIndex={-1} className="text-2xl md:text-3xl font-black tracking-tight outline-none mb-2">
+                Review your answers
+              </h1>
+              <p className="text-sm font-semibold text-slate-700">Change anything that isn&apos;t right, then see your results.</p>
             </div>
-            <div className="space-y-4 relative z-10">
-              <h2 className="text-xl font-black text-slate-950">Climbit Engine Running</h2>
-              <div className="space-y-2">
-                {loadingMessages.map((msg, i) => (
-                  <div 
-                    key={i} 
-                    className={`flex items-center gap-2 text-xs font-bold transition-all duration-300 ${
-                      i < loadingStep 
-                        ? 'text-slate-400 line-through' 
-                        : i === loadingStep 
-                        ? 'text-[#00CC66] scale-102 font-black' 
-                        : 'text-slate-400 opacity-60'
-                    }`}
-                  >
-                    <div className={`h-2 w-2 rounded-full border border-black ${i <= loadingStep ? 'bg-[#00CC66]' : 'bg-slate-200'}`} />
-                    {msg}
+            <ul className="bg-white border-3 border-black rounded-2xl divide-y-2 divide-slate-200 shadow-[3px_3px_0px_0px_#000000]">
+              {QUESTIONS.map((q, step) => (
+                <li key={q.key} className="flex items-center justify-between gap-4 p-4">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-600 block">{q.question}</span>
+                    <span className="text-sm font-extrabold">
+                      {q.options.find((o) => o.value === answers[q.key])?.label ?? 'Not answered'}
+                    </span>
                   </div>
-                ))}
-              </div>
+                  <Button variant="outline" size="sm" onClick={() => handleEdit(step)} aria-label={`Change answer: ${q.question}`}>
+                    <Pencil className="h-3.5 w-3.5 mr-1" />
+                    Change
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
+            <div className="flex justify-between">
+              <Button variant="outline" onClick={handleBack}>
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Back
+              </Button>
+              <Button id="onboarding-submit-btn" onClick={handleSubmit}>
+                See my results
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </Button>
             </div>
           </div>
         ) : (
           <div className="w-full space-y-8">
             {/* Progress bar */}
             <div className="space-y-3">
-              <Progress value={progressPercent} className="h-4" barClassName="bg-[#00CC66]" />
+              <Progress aria-label="Questions completed" value={progressPercent} className="h-4" barClassName="bg-[#00CC66]" />
               <div className="flex justify-between text-[10px] text-slate-800 font-extrabold tracking-wider uppercase">
                 <span>Start</span>
                 <span>{progressPercent}% Complete</span>
@@ -380,9 +388,18 @@ export default function Onboarding() {
                 <ArrowLeft className="h-4 w-4" />
                 Back
               </Button>
-              <div className="text-xs text-slate-800 font-bold bg-white border-2 border-black px-3 py-1 rounded-xl shadow-[2px_2px_0px_0px_#000000]">
+              <div className="hidden sm:block text-xs text-slate-800 font-bold bg-white border-2 border-black px-3 py-1 rounded-xl shadow-[2px_2px_0px_0px_#000000]">
                 Tip: Use <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-black font-bold text-[10px]">Tab</kbd> and <kbd className="px-1.5 py-0.5 rounded bg-slate-100 border border-black font-bold text-[10px]">Arrows</kbd>
               </div>
+              <Button
+                onClick={handleNext}
+                disabled={!answers[question.key]}
+                className="flex items-center gap-2"
+                id="onboarding-next-btn"
+              >
+                {editing ? 'Back to review' : 'Next'}
+                <ArrowRight className="h-4 w-4" />
+              </Button>
             </div>
           </div>
         )}

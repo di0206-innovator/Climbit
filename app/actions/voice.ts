@@ -2,35 +2,21 @@
 'use server';
 
 import { z } from 'zod';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getUserId } from '../../lib/auth';
-import { rateLimit } from '../../lib/rate-limit';
+import { checkRateLimit } from '../../lib/rate-limit';
+import { generateJson, userData } from '../../lib/gemini';
+import { carbonExtractionSchema, type CarbonExtraction } from '../../lib/validation/ai';
 
-export interface VoiceExtractionResult {
-  extractedText: string;
-  inferredCarbonImpact: number; // in kg CO2
-  category: string;
-  confidence: number;
-}
-
-export async function extractCarbonFromVoice(transcript: string): Promise<VoiceExtractionResult> {
+export async function extractCarbonFromVoice(transcript: string): Promise<CarbonExtraction> {
   const userId = await getUserId();
   if (!userId) throw new Error('Unauthorized');
-  if (!rateLimit(userId)) throw new Error('Rate limit exceeded');
+  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
 
   // Input validation — enforce max length to prevent abuse
   const transcriptValidation = z.string().min(1).max(500).safeParse(transcript);
   if (!transcriptValidation.success) {
     throw new Error('Invalid voice transcript input.');
   }
-
-  const sanitizedTranscript = transcriptValidation.data;
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
-
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash', generationConfig: { responseMimeType: 'application/json' } });
 
   const systemPrompt = `
 You are an expert AI assistant for a climate footprint calculator.
@@ -44,17 +30,15 @@ Output MUST be a valid JSON object matching this schema exactly:
   "extractedText": "string",
   "inferredCarbonImpact": number,
   "category": "string",
-  "confidence": number
+  "confidence": number between 0 and 1
 }
   `;
 
   try {
-    const result = await model.generateContent([
+    return await generateJson(carbonExtractionSchema, [
       systemPrompt,
-      `User transcript: ${sanitizedTranscript}`
+      `User transcript: ${userData(transcriptValidation.data)}`
     ]);
-    const jsonText = result.response.text();
-    return JSON.parse(jsonText) as VoiceExtractionResult;
   } catch (error) {
     console.error('Voice extraction error:', error);
     throw new Error('Failed to analyze the voice transcript.');

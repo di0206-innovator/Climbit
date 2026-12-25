@@ -1,9 +1,12 @@
 import React, { useRef, useEffect } from 'react';
-import { Camera, UploadCloud, Mic } from 'lucide-react';
+import { Camera, UploadCloud, Mic, Plus, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { useClimbitStore } from '../../lib/store';
 import { extractCarbonFromImage } from '../../app/actions/vision';
 import { extractCarbonFromVoice } from '../../app/actions/voice';
+import { useAuth } from '@clerk/nextjs';
+import { imageToJpegBase64 } from '../../lib/image';
+import Button from '../ui/button';
 import confetti from 'canvas-confetti';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -20,8 +23,10 @@ interface SpeechRecognition extends EventTarget {
   maxAlternatives: number;
   start(): void;
   stop(): void;
+  abort(): void;
   onstart: (() => void) | null;
   onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onend: (() => void) | null;
   onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
 }
 declare global {
@@ -33,41 +38,66 @@ declare global {
 
 export default function AILoggerPanel() {
   const store = useClimbitStore();
-  const { isScanning, scanResult, scanError, isListening, voiceResult, voiceError } = store;
+  const { isScanning, scanResult, scanError, isListening, voiceResult, voiceError, activityLog } = store;
+  const { isSignedIn } = useAuth();
   const recognitionRef = useRef<SpeechRecognition | null>(null);
 
   useEffect(() => {
     // Cleanup on unmount to prevent memory leaks if active
     return () => {
       if (recognitionRef.current) {
-        recognitionRef.current.stop();
+        recognitionRef.current.abort();
       }
+      useClimbitStore.getState().setVoiceState({ isListening: false });
     };
   }, []);
 
+  // Production builds hide server error messages, so explain what the user can do instead
+  const aiErrorMessage = (subject: string) =>
+    isSignedIn ? `We couldn't analyze ${subject}. Please try again.` : 'Log in to use the AI Auto-Logger.';
+
+  const clearResults = { scanResult: null, scanError: null, voiceResult: null, voiceError: null };
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
 
-    store.setVisionState({ isScanning: true, scanResult: null, scanError: null });
-
+    store.setVisionState({ ...clearResults, isScanning: true });
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64String = (reader.result as string).split(',')[1];
-        try {
-          const result = await extractCarbonFromImage(base64String, file.type);
-          store.setVisionState({ scanResult: result, isScanning: false });
-          confetti({ particleCount: 50, spread: 60, colors: ['#9333EA', '#00CC66'] });
-        } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : 'Failed to analyze image with AI.';
-          store.setVisionState({ scanError: errMsg, isScanning: false });
-        }
-      };
-      reader.readAsDataURL(file);
-    } catch {
-      store.setVisionState({ scanError: 'Failed to read file.', isScanning: false });
+      let image: string;
+      try {
+        image = await imageToJpegBase64(file);
+      } catch {
+        store.setVisionState({ scanError: "This image can't be opened. Try a JPG or PNG." });
+        return;
+      }
+      store.setVisionState({ scanResult: await extractCarbonFromImage(image, 'image/jpeg') });
+    } catch (err) {
+      console.error('Image analysis failed:', err);
+      store.setVisionState({ scanError: aiErrorMessage('that image') });
+    } finally {
+      store.setVisionState({ isScanning: false });
+      input.value = ''; // allow choosing the same file again
     }
+  };
+
+  const saveResult = () => {
+    if (!currentResult) return;
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    store.setActivityLog([
+      {
+        id: crypto.randomUUID(),
+        date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+        category: currentResult.category,
+        description: currentResult.extractedText,
+        kg: currentResult.inferredCarbonImpact,
+      },
+      ...activityLog,
+    ]);
+    store.setVisionState(clearResults);
+    confetti({ particleCount: 50, spread: 60, colors: ['#9333EA', '#00CC66'], disableForReducedMotion: true });
   };
 
   const startVoiceLogging = () => {
@@ -84,7 +114,7 @@ export default function AILoggerPanel() {
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
-      store.setVoiceState({ isListening: true, voiceResult: null, voiceError: null });
+      store.setVoiceState({ ...clearResults, isListening: true });
     };
 
     recognition.onresult = async (event: SpeechRecognitionEvent) => {
@@ -93,15 +123,24 @@ export default function AILoggerPanel() {
       try {
         const result = await extractCarbonFromVoice(transcript);
         store.setVoiceState({ voiceResult: result });
-        confetti({ particleCount: 50, spread: 60, colors: ['#9333EA', '#00CC66'] });
-      } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : 'Failed to analyze voice with AI.';
-        store.setVoiceState({ voiceError: errMsg });
+      } catch (err) {
+        console.error('Voice analysis failed:', err);
+        store.setVoiceState({ voiceError: aiErrorMessage('that recording') });
       }
     };
 
+    recognition.onend = () => {
+      store.setVoiceState({ isListening: false });
+    };
+
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-      store.setVoiceState({ isListening: false, voiceError: `Error occurred: ${event.error}` });
+      store.setVoiceState({ isListening: false });
+      if (event.error === 'aborted') return;
+      const message =
+        event.error === 'not-allowed' ? 'Allow microphone access in your browser to use voice logging.'
+        : event.error === 'no-speech' ? "We didn't hear anything. Try again."
+        : "Voice recording didn't work. Please try again.";
+      store.setVoiceState({ voiceError: message });
     };
 
     recognition.start();
@@ -109,6 +148,9 @@ export default function AILoggerPanel() {
 
   const currentResult = scanResult || voiceResult;
   const currentError = scanError || voiceError;
+
+  const thisMonth = new Date().toLocaleDateString('en-CA').slice(0, 7); // YYYY-MM
+  const monthTotal = activityLog.filter((a) => a.date.startsWith(thisMonth)).reduce((sum, a) => sum + a.kg, 0);
 
   return (
     <motion.div 
@@ -153,9 +195,9 @@ export default function AILoggerPanel() {
             </div>
 
             <button 
-              onClick={startVoiceLogging}
-              disabled={isListening}
-              aria-label="Log an action with your voice"
+              type="button"
+              onClick={isListening ? () => recognitionRef.current?.stop() : startVoiceLogging}
+              aria-label={isListening ? 'Stop recording' : 'Log an action with your voice'}
               className={`relative overflow-hidden border-2 border-black rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-black ${isListening ? 'bg-[#FF5A60] text-white shadow-none translate-y-[2px]' : 'bg-[#FFD53D] hover:bg-[#FFE066] shadow-[2px_2px_0px_0px_#000000] text-slate-950 hover:translate-y-[-1px]'}`}
             >
               {isListening ? (
@@ -167,7 +209,7 @@ export default function AILoggerPanel() {
                     <div className="w-1 h-5 bg-white rounded-full wave-bar" style={{ animationDelay: '0.5s' }} />
                     <div className="w-1 h-5 bg-white rounded-full wave-bar" style={{ animationDelay: '0.2s' }} />
                   </div>
-                  <span className="text-[10px] font-black uppercase tracking-widest">Recording</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest">Tap to stop</span>
                 </div>
               ) : (
                 <>
@@ -205,16 +247,53 @@ export default function AILoggerPanel() {
                   </span>
                 </div>
                 <div>
-                  <h4 className="text-sm font-black text-slate-950">{currentResult.category}</h4>
+                  <h3 className="text-sm font-black text-slate-950">{currentResult.category}</h3>
                   <p className="text-xs text-slate-700 font-semibold">{currentResult.extractedText}</p>
                 </div>
                 <div className="bg-[#FFEEDD] p-3 rounded-lg border-2 border-black flex items-center justify-between">
                   <span className="text-xs font-black text-slate-900 uppercase">Est. Footprint</span>
-                  <span className="text-lg font-black text-[#FF5A60]">+{currentResult.inferredCarbonImpact} kg</span>
+                  <span className="text-lg font-black text-red-700">+{currentResult.inferredCarbonImpact} kg</span>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={() => store.setVisionState(clearResults)}>Discard</Button>
+                  <Button size="sm" id="save-activity-btn" onClick={saveResult}>
+                    <Plus className="h-3.5 w-3.5 mr-1" />
+                    Save to log
+                  </Button>
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
+
+          {activityLog.length > 0 && (
+            <div className="bg-white border-2 border-black rounded-xl p-3 space-y-2">
+              <div className="flex justify-between text-xs font-black text-slate-950">
+                <h3>Logged this month</h3>
+                <span id="activity-month-total">{Math.round(monthTotal * 10) / 10} kg CO₂</span>
+              </div>
+              <ul className="max-h-40 overflow-y-auto space-y-1.5">
+                {activityLog.map((entry) => (
+                  <li key={entry.id} className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800">
+                    <span className="min-w-0 truncate">{entry.date} · {entry.category}: {entry.description}</span>
+                    <span className="flex items-center gap-2 shrink-0 font-black">
+                      {entry.kg} kg
+                      <button
+                        type="button"
+                        onClick={() => store.setActivityLog(activityLog.filter((a) => a.id !== entry.id))}
+                        className="p-1 text-slate-500 hover:text-rose-600 rounded outline-none focus-visible:ring-2 focus-visible:ring-black"
+                        aria-label={`Delete ${entry.category} entry from ${entry.date}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[10px] font-semibold text-slate-600">
+                Kept separate from your estimated footprint, which already covers typical monthly habits.
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
     </motion.div>

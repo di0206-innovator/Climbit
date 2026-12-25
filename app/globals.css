@@ -63,26 +63,29 @@ body {
   background-size: 20px 20px;
 }
 
-/* Neo-brutalist card styling */
-.neo-card {
-  background: #ffffff;
-  border: 3px solid #000000;
-  box-shadow: 4px 4px 0px 0px #000000;
-  border-radius: 1rem;
-  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease;
-}
+/* In the components layer so utility classes such as bg-* can override it */
+@layer components {
+  /* Neo-brutalist card styling */
+  .neo-card {
+    background: #ffffff;
+    border: 3px solid #000000;
+    box-shadow: 4px 4px 0px 0px #000000;
+    border-radius: 1rem;
+    transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease;
+  }
 
-.neo-card:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: 6px 6px 0px 0px #000000;
-}
+  .neo-card:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0px 0px #000000;
+  }
 
-/* Static Neo-brutalist card */
-.neo-card-static {
-  background: #ffffff;
-  border: 3px solid #000000;
-  box-shadow: 4px 4px 0px 0px #000000;
-  border-radius: 1rem;
+  /* Static Neo-brutalist card */
+  .neo-card-static {
+    background: #ffffff;
+    border: 3px solid #000000;
+    box-shadow: 4px 4px 0px 0px #000000;
+    border-radius: 1rem;
+  }
 }
 
 /* Custom visual header styling */
@@ -151,4 +154,18 @@ body {
 .wave-bar {
   animation: soundWave 1.2s ease-in-out infinite;
   transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-marquee {
+    animation: none !important;
+  }
 }

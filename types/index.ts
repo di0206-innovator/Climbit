@@ -59,6 +59,8 @@ export interface ActionItem {
   confidence: number; // 0.0 - 1.0
   whyItMatters: string;
   lifestyleTags: string[];
+  /** Answers for which the action makes sense. Omitted when it applies to everyone. */
+  requires?: { [K in keyof OnboardingAnswers]?: OnboardingAnswers[K][] };
 }
 
 export interface RecommendationResult extends ActionItem {
@@ -95,3 +97,11 @@ export interface FootprintHistoryEntry {
   answers: OnboardingAnswers;
 }
 
+/** A single activity captured by the AI logger. */
+export interface ActivityLogEntry {
+  id: string;
+  date: string; // "YYYY-MM-DD"
+  category: string;
+  description: string;
+  kg: number;
+}

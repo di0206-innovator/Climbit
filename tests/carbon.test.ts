@@ -80,6 +80,49 @@ describe('Action ranking engine', () => {
   });
 });
 
+describe('Action applicability', () => {
+  const values = {
+    role: ['student', 'professional', 'other'],
+    livingStyle: ['hostel', 'family_home', 'independent'],
+    commuteMode: ['walk_cycle', 'public_transit', 'personal_vehicle', 'cab'],
+    dietPattern: ['vegan', 'vegetarian', 'flexitarian', 'meat_heavy'],
+    deliveryFrequency: ['rarely', 'weekly', 'multiple_times_weekly', 'daily'],
+    travelFrequency: ['rarely', 'occasionally', 'frequently'],
+    acUsageProxy: ['none', 'low', 'medium', 'high'],
+    electricityUsageProxy: ['low', 'medium', 'high'],
+  };
+  const everyone = Object.entries(values).reduce<Record<string, string>[]>(
+    (acc, [key, options]) => acc.flatMap((a) => options.map((option) => ({ ...a, [key]: option }))),
+    [{}],
+  ) as unknown as OnboardingAnswers[];
+
+  it('gives every possible user a full challenge of actions that apply to them', () => {
+    const problems: string[] = [];
+    for (const answers of everyone) {
+      const footprint = calculateFootprint(answers);
+      const ranked = rankActions(answers, footprint);
+      if (ranked.length < 4) problems.push(`only ${ranked.length} actions: ${JSON.stringify(answers)}`);
+      const tips = footprint.coachTips.join(' ');
+      if (answers.acUsageProxy === 'none' && /\bAC\b|air conditioner/.test(tips)) problems.push(`AC tip: ${tips}`);
+      if (answers.commuteMode === 'walk_cycle' && /Consider walking/.test(tips)) problems.push(`walking tip: ${tips}`);
+      if (answers.dietPattern === 'vegan' && /plant-based/.test(tips)) problems.push(`diet tip: ${tips}`);
+      for (const action of ranked) {
+        const emitted = footprint.categories.find((c) => c.name === action.category)!.value;
+        if (action.baseCarbonSavings <= 0 || action.baseCarbonSavings > emitted) problems.push(`${action.id}: ${JSON.stringify(answers)}`);
+      }
+    }
+    expect(everyone).toHaveLength(20736);
+    expect(problems.slice(0, 3)).toEqual([]);
+  });
+
+  it('does not tell someone who walks to swap cabs, or a vegan to eat less meat', () => {
+    const answers = everyone.find((a) => a.commuteMode === 'walk_cycle' && a.dietPattern === 'vegan')!;
+    const ids = rankActions(answers, calculateFootprint(answers)).map((a) => a.id);
+    expect(ids).not.toContain('take_metro_instead_of_cab');
+    expect(ids).not.toContain('swap_one_meal_per_day');
+  });
+});
+
 describe('Habit simulation math', () => {
   const userAnswers: OnboardingAnswers = {
     role: 'professional',

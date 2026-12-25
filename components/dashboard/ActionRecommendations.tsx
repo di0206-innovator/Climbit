@@ -6,7 +6,7 @@ import Button from '../ui/button';
 import Progress from '../ui/progress';
 import { useClimbitStore } from '../../lib/store';
 import { getObjectionHandlerAction } from '../../app/actions/ai';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 
 export default function ActionRecommendations() {
   const store = useClimbitStore();
@@ -24,6 +24,12 @@ export default function ActionRecommendations() {
   if (rankedActions.length === 0 || !simulation || !footprint || !answers) return null;
 
   const topAction = rankedActions[0];
+  // Shown until (or instead of, when signed out) the AI explanation
+  const explanation = recExplanation ?? {
+    headline: 'Why this action?',
+    explanation: topAction.whyItMatters,
+    whyItFits: topAction.relevanceReason,
+  };
 
   const handleObjection = async () => {
     store.setIsHandlingObjection(true);
@@ -32,6 +38,14 @@ export default function ActionRecommendations() {
       store.setObjection(result);
     } catch (err) {
       console.error("Objection handle failed", err);
+      const next = rankedActions[1];
+      if (next) {
+        store.setObjection({
+          fallbackAction: next.title,
+          reason: next.relevanceReason,
+          nextBestStep: next.description,
+        });
+      }
     }
     store.setIsHandlingObjection(false);
   };
@@ -61,7 +75,7 @@ export default function ActionRecommendations() {
               Top Recommended Action
             </span>
             <span className="text-slate-500 text-xs">•</span>
-            <span className="text-slate-855 text-xs font-extrabold">ROI Score: {topAction.roiScore}/100</span>
+            <span className="text-slate-800 text-xs font-extrabold">ROI Score: {topAction.roiScore}/100</span>
           </div>
           <CardTitle className="text-2xl font-black text-slate-950 leading-tight">
             {topAction.title}
@@ -75,11 +89,11 @@ export default function ActionRecommendations() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-3 rounded-xl border-2 border-black shadow-[2px_2px_0px_0px_#000000]">
             <div className="text-center md:text-left">
               <span className="text-[9px] text-slate-500 font-black block uppercase">Est. Saving</span>
-              <span className="text-sm font-black text-[#00CC66]">-{topAction.baseCarbonSavings} kg CO₂/mo</span>
+              <span className="text-sm font-black text-emerald-700">-{topAction.baseCarbonSavings} kg CO₂/mo</span>
             </div>
             <div className="text-center md:text-left">
-              <span className="text-[9px] text-slate-500 font-black block uppercase">Money saved</span>
-              <span className="text-sm font-black text-[#00CC66]">${topAction.baseMoneySavings}/mo</span>
+              <span className="text-[9px] text-slate-500 font-black block uppercase">Money saved (USD)</span>
+              <span className="text-sm font-black text-emerald-700">${topAction.baseMoneySavings}/mo</span>
             </div>
             <div className="text-center md:text-left">
               <span className="text-[9px] text-slate-500 font-black block uppercase">Effort</span>
@@ -91,29 +105,13 @@ export default function ActionRecommendations() {
             </div>
           </div>
 
-          <AnimatePresence mode="wait">
-            {recExplanation ? (
-              <motion.div 
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                className="flex gap-2.5 items-start bg-white border-2 border-black p-3.5 rounded-xl text-xs text-slate-800 font-semibold leading-relaxed shadow-[2px_2px_0px_0px_#000000]"
-              >
-                <HelpCircle className="h-4.5 w-4.5 text-[#00CC66] shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-extrabold text-slate-950 block mb-0.5">{recExplanation.headline}</span>
-                  {recExplanation.explanation} {recExplanation.whyItFits}
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div 
-                key="loading"
-                exit={{ opacity: 0 }}
-                className="text-xs text-slate-500 animate-pulse font-bold"
-              >
-                Generating explanation...
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className="flex gap-2.5 items-start bg-white border-2 border-black p-3.5 rounded-xl text-xs text-slate-800 font-semibold leading-relaxed shadow-[2px_2px_0px_0px_#000000]">
+            <HelpCircle className="h-4.5 w-4.5 text-[#00CC66] shrink-0 mt-0.5" />
+            <div>
+              <span className="font-extrabold text-slate-950 block mb-0.5">{explanation.headline}</span>
+              {explanation.explanation} {explanation.whyItFits}
+            </div>
+          </div>
 
           {!objection ? (
             <Button 
@@ -133,10 +131,10 @@ export default function ActionRecommendations() {
               animate={{ opacity: 1, y: 0 }}
               className="mt-4 p-4 bg-[#FFEEDD] border-2 border-black rounded-xl space-y-2 shadow-[2px_2px_0px_0px_#000000]"
             >
-              <h4 className="text-slate-950 font-black text-sm flex items-center gap-2">
+              <h3 className="text-slate-950 font-black text-sm flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-[#FF5A60]" />
                 Alternative Action: {objection.fallbackAction}
-              </h4>
+              </h3>
               <p className="text-slate-800 text-xs font-semibold">
                 <strong>Why?</strong> {objection.reason}
               </p>
@@ -148,8 +146,8 @@ export default function ActionRecommendations() {
 
         </CardContent>
 
-        <CardFooter className="bg-white border-t-3 border-black flex items-center justify-between py-4">
-          <span className="text-xs text-slate-650 font-bold">
+        <CardFooter className="border-t-3 border-black flex items-center justify-between py-4">
+          <span className="text-xs text-slate-600 font-bold">
             Toggle to simulate carbon reduction below.
           </span>
           <label 
@@ -161,7 +159,7 @@ export default function ActionRecommendations() {
               id={`check-${topAction.id}`}
               checked={selectedActions.includes(topAction.id)}
               onChange={() => toggleAction(topAction.id)}
-              className="h-5 w-5 rounded border-2 border-black text-[#00CC66] focus:ring-black bg-white outline-none cursor-pointer"
+              className="h-5 w-5 rounded border-2 border-black text-emerald-700 focus:ring-black bg-white outline-none cursor-pointer"
             />
             <span className="text-xs font-black text-slate-900">Include in simulation</span>
           </label>
@@ -193,17 +191,17 @@ export default function ActionRecommendations() {
             <div className="bg-white border-2 border-black p-4 rounded-2xl text-center shadow-[3px_3px_0px_0px_#000000]">
               <span className="text-[9px] text-slate-500 font-black block uppercase mb-1">New Footprint</span>
               <span className="text-2xl font-black text-slate-950">{simulation.newFootprint}</span>
-              <span className="text-[9px] text-slate-650 block font-bold mt-0.5">kg CO₂/mo</span>
+              <span className="text-[9px] text-slate-600 block font-bold mt-0.5">kg CO₂/mo</span>
             </div>
             <div className="bg-white border-2 border-black p-4 rounded-2xl text-center shadow-[3px_3px_0px_0px_#000000]">
               <span className="text-[9px] text-slate-500 font-black block uppercase mb-1">Savings</span>
-              <span className="text-2xl font-black text-[#00CC66]">-{simulation.monthlyReduction}</span>
-              <span className="text-[9px] text-slate-650 block font-bold mt-0.5">kg CO₂/mo</span>
+              <span className="text-2xl font-black text-emerald-700">-{simulation.monthlyReduction}</span>
+              <span className="text-[9px] text-slate-600 block font-bold mt-0.5">kg CO₂/mo</span>
             </div>
             <div className="bg-white border-2 border-black p-4 rounded-2xl text-center shadow-[3px_3px_0px_0px_#000000]">
-              <span className="text-[9px] text-slate-500 font-black block uppercase mb-1">Money Saved</span>
-              <span className="text-2xl font-black text-[#00CC66]">${simulation.moneySaved}</span>
-              <span className="text-[9px] text-slate-650 block font-bold mt-0.5">/ month</span>
+              <span className="text-[9px] text-slate-500 font-black block uppercase mb-1">Money saved (USD)</span>
+              <span className="text-2xl font-black text-emerald-700">${simulation.moneySaved}</span>
+              <span className="text-[9px] text-slate-600 block font-bold mt-0.5">/ month</span>
             </div>
           </div>
 
@@ -216,9 +214,9 @@ export default function ActionRecommendations() {
               {rankedActions.map((action) => {
                 const isSelected = selectedActions.includes(action.id);
                 return (
-                  <div 
+                  <label 
                     key={action.id} 
-                    onClick={() => toggleAction(action.id)}
+                    htmlFor={`checklist-${action.id}`}
                     className={`flex items-center justify-between py-2 px-2.5 rounded-lg cursor-pointer transition-all hover:bg-slate-50 ${
                       isSelected ? 'bg-emerald-50/50' : ''
                     }`}
@@ -228,8 +226,8 @@ export default function ActionRecommendations() {
                         type="checkbox"
                         id={`checklist-${action.id}`}
                         checked={isSelected}
-                        onChange={() => {}} // toggled by div click
-                        className="h-4.5 w-4.5 rounded border-2 border-black text-[#00CC66] focus:ring-black bg-white cursor-pointer"
+                        onChange={() => toggleAction(action.id)}
+                        className="h-4.5 w-4.5 rounded border-2 border-black text-emerald-700 focus:ring-black bg-white cursor-pointer"
                       />
                       <div className="min-w-0">
                         <span className="font-extrabold text-slate-900 block truncate">
@@ -240,10 +238,10 @@ export default function ActionRecommendations() {
                         </span>
                       </div>
                     </div>
-                    <span className="text-[10px] font-black text-[#00CC66] shrink-0">
+                    <span className="text-[10px] font-black text-emerald-700 shrink-0">
                       -{action.baseCarbonSavings} kg/mo
                     </span>
-                  </div>
+                  </label>
                 );
               })}
             </div>
@@ -255,14 +253,15 @@ export default function ActionRecommendations() {
                 <span>Original Footprint</span>
                 <span>{simulation.originalFootprint} kg CO₂</span>
               </div>
-              <Progress value={100} barClassName="bg-slate-400" />
+              <Progress aria-label="Original footprint" value={100} barClassName="bg-slate-400" />
             </div>
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-black text-slate-800">
                 <span>Improved Footprint</span>
-                <span className="text-[#00CC66]">{simulation.newFootprint} kg CO₂ (-{simulation.monthlyReduction} kg)</span>
+                <span className="text-emerald-700">{simulation.newFootprint} kg CO₂ (-{simulation.monthlyReduction} kg)</span>
               </div>
               <Progress 
+                aria-label="Improved footprint"
                 value={Math.max(15, Math.round((simulation.newFootprint / footprint.monthlyTotal) * 100))} 
                 barClassName="bg-[#00CC66]" 
               />
@@ -278,10 +277,10 @@ export default function ActionRecommendations() {
             Algorithmic Explainability
           </CardTitle>
         </CardHeader>
-        <CardContent className="text-xs text-slate-750 font-semibold space-y-3 leading-relaxed">
+        <CardContent className="text-xs text-slate-700 font-semibold space-y-3 leading-relaxed">
           <p>
             Climbit does not use AI for core math, scores, or rankings. All outputs are computed using transparent, deterministic formulas. Learn more details in the{' '}
-            <Link href="/insights" className="text-emerald-600 underline hover:text-[#00CC66] font-black outline-none focus-visible:ring-1 focus-visible:ring-black rounded-sm">
+            <Link href="/insights" className="text-emerald-700 underline hover:text-emerald-700 font-black outline-none focus-visible:ring-1 focus-visible:ring-black rounded-sm">
               Explainability Panel
             </Link>
             .

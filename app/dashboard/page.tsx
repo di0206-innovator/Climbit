@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@clerk/nextjs';
@@ -9,15 +9,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../..
 import { motion } from 'framer-motion';
 
 import { useClimbitStore } from '../../lib/store';
-import { OnboardingAnswers, FootprintHistoryEntry } from '../../types';
+import { OnboardingAnswers } from '../../types';
 import { calculateFootprint, rankActions, generateChallenge, simulateHabits } from '../../lib/carbon';
 import { onboardingSchema } from '../../lib/validation/schemas';
 import { 
   getProfileSummaryAction, 
   getRecommendationExplanationAction
 } from '../actions/ai';
-import { loadUserProfile, saveUserProfile } from '../../lib/supabase';
-import { generateMockHistory } from '../../lib/history';
+import { isSupabaseConfigured, loadUserProfile, saveUserProfile } from '../../lib/supabase';
+import { ANSWERS_KEY, hasUnsyncedChanges, markSynced, reconcileOwner } from '../../lib/session';
+import { currentMonth, recordMonth, removeSampleHistory } from '../../lib/history';
 
 // Modular Components
 import CarbonOverview from '../../components/dashboard/CarbonOverview';
@@ -37,6 +38,21 @@ const HistoryChart = dynamic(() => import('../../components/HistoryChart'), {
   loading: () => <div className="h-[300px] w-full flex items-center justify-center text-slate-700 text-sm font-bold">Loading history chart...</div>
 });
 
+/** The part of the store that is saved to the user's account. */
+function getSyncPayload() {
+  const s = useClimbitStore.getState();
+  return {
+    answers_json: s.answers,
+    footprint_json: s.footprint,
+    challenge_json: s.challenge,
+    ranked_actions_json: s.rankedActions,
+    selected_actions: s.selectedActions,
+    completed_milestones: s.completedMilestones,
+    history_json: s.history,
+    activity_log_json: s.activityLog,
+  };
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const store = useClimbitStore();
@@ -44,6 +60,10 @@ export default function Dashboard() {
   const [isInitializing, setIsInitializing] = useState(true);
   const [activeTab, setActiveTab] = useState<'projection' | 'history'>('projection');
   const [isLogOpen, setIsLogOpen] = useState(false);
+  // 'ready' means the cloud profile was read successfully, so it is safe to write.
+  const [cloudStatus, setCloudStatus] = useState<'off' | 'ready' | 'error'>('off');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const lastSavedRef = useRef<string | null>(null);
 
   // Load answers from Supabase or fallback to localStorage
   useEffect(() => {
@@ -58,32 +78,43 @@ export default function Dashboard() {
     }, 2000);
 
     const runInitData = async (clerkLoaded: boolean) => {
-      let rawAnswers = null;
+      let rawAnswers: string | null = null;
       let usedSupabase = false;
-      let token = null;
+      let cloudFailed = false;
+      lastSavedRef.current = null;
 
-      if (clerkLoaded && userId) {
+      if (clerkLoaded) reconcileOwner(userId);
+
+      if (clerkLoaded && userId && isSupabaseConfigured()) {
         try {
-          token = await getToken({ template: 'supabase' });
-          if (token) {
-            const profile = await loadUserProfile(token, userId);
-            if (profile && profile.answers_json) {
-              rawAnswers = JSON.stringify(profile.answers_json);
-              usedSupabase = true;
-              
-              if (profile.selected_actions) store.setSelectedActions(profile.selected_actions);
-              if (profile.history_json) store.setHistory(profile.history_json);
-            }
+          const token = await getToken({ template: 'supabase' });
+          if (!token) throw new Error('Clerk returned no Supabase token');
+          const profile = await loadUserProfile(token, userId);
+          // Changes that never reached the account are newer than the cloud copy
+          if (profile?.answers_json && !hasUnsyncedChanges()) {
+            rawAnswers = JSON.stringify(profile.answers_json);
+            usedSupabase = true;
+            if (profile.selected_actions) store.setSelectedActions(profile.selected_actions);
+            if (profile.history_json) store.setHistory(profile.history_json);
+            if (profile.activity_log_json) store.setActivityLog(profile.activity_log_json);
+            if (profile.completed_milestones) useClimbitStore.setState({ completedMilestones: profile.completed_milestones });
           }
-        } catch {
-          // Token fetch failed, likely because 'supabase' template is not configured.
-          // Silently ignore to prevent console errors.
+        } catch (err) {
+          console.error('Could not load profile from Supabase:', err);
+          cloudFailed = true;
         }
       }
+      if (!active) return;
 
       // Fallback to local storage
       if (!rawAnswers) {
-        rawAnswers = localStorage.getItem('climbit_answers');
+        rawAnswers = localStorage.getItem(ANSWERS_KEY);
+      }
+
+      // Don't send a returning user to onboarding just because the request failed
+      if (!rawAnswers && cloudFailed) {
+        setLoadFailed(true);
+        return;
       }
 
       if (!rawAnswers) {
@@ -106,26 +137,30 @@ export default function Dashboard() {
 
         store.setCoreData(validatedAnswers, calculatedFootprint, ranked, generatedChallenge);
 
-        let currentHistory = store.history;
-        if (!currentHistory || currentHistory.length === 0) {
-          currentHistory = generateMockHistory(validatedAnswers, calculatedFootprint.monthlyTotal);
-          store.setHistory(currentHistory);
-        }
+        const savedHistory = removeSampleHistory(useClimbitStore.getState().history);
+        store.setHistory(
+          savedHistory.length > 0
+            ? savedHistory
+            : recordMonth([], currentMonth(), calculatedFootprint.monthlyTotal, validatedAnswers),
+        );
 
-        if (ranked.length > 0 && !usedSupabase) {
+        // Forget selections that no longer apply to the current answers
+        store.setSelectedActions(
+          useClimbitStore.getState().selectedActions.filter((id) => ranked.some((action) => action.id === id)),
+        );
+        if (ranked.length > 0 && !usedSupabase && useClimbitStore.getState().selectedActions.length === 0) {
           store.setSelectedActions([ranked[0].id]);
         }
 
-        // Automatic Migration: Save to Supabase if loaded from localStorage
-        if (clerkLoaded && userId && token && !usedSupabase) {
-          saveUserProfile(token, userId, {
-            answers_json: validatedAnswers,
-            footprint_json: calculatedFootprint,
-            challenge_json: generatedChallenge,
-            ranked_actions_json: ranked,
-            selected_actions: ranked.length > 0 ? [ranked[0].id] : [],
-            history_json: currentHistory
-          });
+        if (clerkLoaded && userId && isSupabaseConfigured()) {
+          if (usedSupabase) {
+            localStorage.setItem(ANSWERS_KEY, rawAnswers);
+            lastSavedRef.current = JSON.stringify(getSyncPayload());
+            markSynced(true);
+          }
+          setCloudStatus(cloudFailed ? 'error' : 'ready');
+        } else {
+          setCloudStatus('off');
         }
 
         // Trigger AI requests safely if authenticated to avoid Clerk 500 errors
@@ -169,31 +204,47 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.selectedActions, store.footprint]);
 
-  const handleLogged = async (newHistory: FootprintHistoryEntry[]) => {
-    if (userId) {
-      try {
-        const token = await getToken({ template: 'supabase' });
-        if (token) {
-          await saveUserProfile(token, userId, {
-            answers_json: store.answers,
-            footprint_json: store.footprint,
-            challenge_json: store.challenge,
-            ranked_actions_json: store.rankedActions,
-            selected_actions: store.selectedActions,
-            history_json: newHistory
-          });
-        }
-      } catch {
-        // Token fetch failed, silently ignore
-      }
+  const saveToCloud = useCallback(async () => {
+    if (!userId) return;
+    const payload = getSyncPayload();
+    let saved = false;
+    try {
+      const token = await getToken({ template: 'supabase' });
+      saved = !!token && (await saveUserProfile(token, userId, payload));
+    } catch (err) {
+      console.error('Could not save profile to Supabase:', err);
     }
+    if (saved) {
+      lastSavedRef.current = JSON.stringify(payload);
+      markSynced(JSON.stringify(getSyncPayload()) === lastSavedRef.current);
+    }
+    setCloudStatus(saved ? 'ready' : 'error');
+  }, [userId, getToken]);
+
+  // Save changes to the account shortly after they happen
+  const { answers, selectedActions, completedMilestones, history, activityLog } = store;
+  useEffect(() => {
+    if (isInitializing || cloudStatus !== 'ready' || !answers) return;
+    if (JSON.stringify(getSyncPayload()) === lastSavedRef.current) return;
+    markSynced(false);
+    const timer = setTimeout(saveToCloud, 800);
+    return () => clearTimeout(timer);
+  }, [isInitializing, cloudStatus, saveToCloud, answers, selectedActions, completedMilestones, history, activityLog]);
+
+  const handleDeleteHistory = (id: string) => {
+    store.setHistory(store.history.filter((h) => h.id !== id));
   };
 
-  const handleDeleteHistory = async (id: string) => {
-    const updatedHistory = store.history.filter((h) => h.id !== id);
-    store.setHistory(updatedHistory);
-    await handleLogged(updatedHistory);
-  };
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen neo-grid flex items-center justify-center text-slate-900 px-4">
+        <div role="alert" className="flex flex-col items-center gap-4 text-center max-w-sm">
+          <p className="font-extrabold text-sm">We couldn&apos;t load your profile. Check your connection and try again.</p>
+          <Button onClick={() => window.location.reload()} size="sm">Try again</Button>
+        </div>
+      </div>
+    );
+  }
 
   if (isInitializing || !store.answers || !store.footprint || !store.challenge || !store.simulation) {
     return (
@@ -208,12 +259,20 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen neo-grid text-slate-950 selection:bg-emerald-500/30 pb-20">
+      {cloudStatus === 'error' && (
+        <div role="alert" className="max-w-6xl mx-auto px-4 mt-6">
+          <div className="p-3 bg-[#FFEEDD] border-2 border-black rounded-xl text-xs font-bold flex items-center justify-between gap-3">
+            <span>We couldn&apos;t sync with your account. Your changes are saved on this device only.</span>
+            <Button size="sm" variant="outline" onClick={() => window.location.reload()}>Retry</Button>
+          </div>
+        </div>
+      )}
       <main className="max-w-6xl mx-auto px-4 mt-8 grid lg:grid-cols-3 gap-8">
+      <h1 className="sr-only">Your climate dashboard</h1>
       
       <LogFootprintModal 
         isOpen={isLogOpen} 
         onClose={() => setIsLogOpen(false)} 
-        onLogged={handleLogged} 
       />
         
         {/* LEFT COLUMN */}
@@ -261,17 +320,17 @@ export default function Dashboard() {
                 </div>
                 <CardDescription>
                   {activeTab === 'projection' 
-                    ? '5-year projection based on your current persona and targets.' 
+                    ? 'Your annual emissions over 5 years, with and without the actions you selected.' 
                     : 'Historical carbon progression and logged calculations.'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-2 space-y-4">
                 {activeTab === 'projection' ? (
-                  <PredictiveChart currentMonthly={store.footprint.monthlyTotal} />
+                  <PredictiveChart currentMonthly={store.footprint.monthlyTotal} reducedMonthly={store.simulation.newFootprint} />
                 ) : (
                   <div className="space-y-4">
                     <HistoryChart history={store.history} />
-                    
+
                     {/* History Analytics Summary */}
                     {store.history.length >= 2 ? (
                       (() => {
@@ -282,14 +341,14 @@ export default function Dashboard() {
                         return (
                           <div className="p-3 bg-slate-50 border-2 border-black rounded-xl flex items-center justify-between gap-2">
                             <div>
-                              <span className="text-[9px] uppercase tracking-wider text-slate-500 font-extrabold block">Overall Growth</span>
+                              <span className="text-[9px] uppercase tracking-wider text-slate-500 font-extrabold block">Change over time</span>
                               <div className="flex items-center gap-1 mt-0.5">
                                 {isReduction ? (
                                   <TrendingDown className="h-4 w-4 text-emerald-500" />
                                 ) : (
                                   <TrendingUp className="h-4 w-4 text-rose-500" />
                                 )}
-                                <span className={`text-xs font-black ${isReduction ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                <span className={`text-xs font-black ${isReduction ? 'text-emerald-700' : 'text-rose-700'}`}>
                                   {isReduction ? '' : '+'}{pctChange}% ({latest - baseline} kg)
                                 </span>
                               </div>

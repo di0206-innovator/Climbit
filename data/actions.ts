@@ -13,6 +13,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.95,
     whyItMatters: 'Cabs emit roughly 4x more carbon per passenger mile than electric metro trains.',
     lifestyleTags: ['professional', 'independent'],
+    requires: { commuteMode: ['personal_vehicle', 'cab'] },
   },
   {
     id: 'reduce_ac_runtime',
@@ -26,6 +27,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.90,
     whyItMatters: 'Raising the AC temperature by just 1°C saves 6–10% of electricity load.',
     lifestyleTags: ['family_home', 'independent', 'hostel'],
+    requires: { acUsageProxy: ['low', 'medium', 'high'] },
   },
   {
     id: 'reduce_delivery_frequency',
@@ -39,6 +41,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.85,
     whyItMatters: 'Single-serving deliveries create large amounts of packaging waste and transport emissions.',
     lifestyleTags: ['independent', 'student'],
+    requires: { deliveryFrequency: ['weekly', 'multiple_times_weekly', 'daily'] },
   },
   {
     id: 'swap_one_meal_per_day',
@@ -52,6 +55,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.90,
     whyItMatters: 'Plant-based proteins require 10–20x less land and water, and produce far fewer emissions than red meat.',
     lifestyleTags: ['family_home', 'independent', 'student'],
+    requires: { dietPattern: ['flexitarian', 'meat_heavy'] },
   },
   {
     id: 'choose_local_transport',
@@ -65,6 +69,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.95,
     whyItMatters: 'Short car trips emit disproportionately more emissions per kilometer because engines run cold and inefficiently.',
     lifestyleTags: ['student', 'independent', 'family_home'],
+    requires: { commuteMode: ['public_transit', 'personal_vehicle', 'cab'] },
   },
   {
     id: 'bundle_online_orders',
@@ -130,6 +135,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.90,
     whyItMatters: 'Taking a train instead of a plane for short routes reduces your travel emissions by up to 85%.',
     lifestyleTags: ['professional', 'independent'],
+    requires: { travelFrequency: ['occasionally', 'frequently'] },
   },
   {
     id: 'unplug_vampire_appliances',
@@ -156,5 +162,6 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     confidence: 0.90,
     whyItMatters: 'Directly funds the development and expansion of grid-scale solar and wind infrastructure.',
     lifestyleTags: ['independent', 'family_home'],
+    requires: { livingStyle: ['family_home', 'independent'] },
   },
 ];

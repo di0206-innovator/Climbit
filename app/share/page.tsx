@@ -7,8 +7,9 @@ import { Leaf, Download, Copy, Check, ArrowLeft, Share2 } from 'lucide-react';
 import Button from '../../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
 import { getShareCaptionAction } from '../actions/ai';
-import type { ShareCaption } from '../../lib/gemini';
-import { OnboardingAnswers } from '../../types';
+import type { ShareCaption } from '../../lib/validation/ai';
+import { buildFallbackCaption, wrapText } from '../../lib/share';
+import { ANSWERS_KEY } from '../../lib/session';
 import { onboardingSchema } from '../../lib/validation/schemas';
 
 function ShareCardContent() {
@@ -38,29 +39,27 @@ function ShareCardContent() {
 
   const currentTheme = THEMES[activeTheme];
 
+  // The built-in caption is usable straight away; the AI caption replaces it if it arrives
   useEffect(() => {
-    const rawAnswers = localStorage.getItem('climbit_answers');
-    if (rawAnswers) {
-      try {
-        const parsedAnswers = JSON.parse(rawAnswers);
-        const validation = onboardingSchema.safeParse(parsedAnswers);
-        if (!validation.success) {
-          console.error('Invalid onboarding answers on share page:', validation.error);
-          return;
-        }
-        const validatedAnswers = validation.data as OnboardingAnswers;
-        getShareCaptionAction(validatedAnswers, persona, topAction)
-          .then(setShareData)
-          .catch(console.error);
-      } catch (e) {
-        console.error('Failed to parse answers for share caption', e);
+    let active = true;
+    setShareData(null);
+    try {
+      const validation = onboardingSchema.safeParse(JSON.parse(localStorage.getItem(ANSWERS_KEY) ?? 'null'));
+      if (validation.success) {
+        getShareCaptionAction(validation.data, persona, topAction)
+          .then((caption) => active && setShareData(caption))
+          .catch((err) => console.error('AI caption failed, using the default:', err));
       }
+    } catch (err) {
+      console.error('Failed to parse answers for share caption', err);
     }
+    return () => {
+      active = false;
+    };
   }, [persona, topAction]);
 
-  const displayCaption = shareData 
-    ? `${shareData.caption}\n\n${shareData.hashtags.join(' ')}` 
-    : 'Generating optimized caption...';
+  const caption = shareData ?? buildFallbackCaption(persona, topAction);
+  const displayCaption = `${caption.caption}\n\n${caption.hashtags.join(' ')}`;
 
   const copyCaption = async () => {
     try {
@@ -83,6 +82,13 @@ function ShareCardContent() {
       setDownloading(false);
       return;
     }
+
+    // Canvas can't resolve CSS variables, so use the computed font family
+    const fontFamily = getComputedStyle(document.body).fontFamily;
+    const setFont = (weight: number, size: number) => {
+      ctx.font = `${weight} ${size}px ${fontFamily}`;
+    };
+    const measure = (value: string) => ctx.measureText(value).width;
 
     // 1. Draw beautiful cream background
     ctx.fillStyle = currentTheme.canvasBg;
@@ -110,6 +116,19 @@ function ShareCardContent() {
     ctx.roundRect(100, 80, 1000, 470, 24);
     ctx.fill();
 
+    // Holographic shine, drawn before the text so it stays readable
+    const gradient = ctx.createLinearGradient(100, 80, 1100, 550);
+    gradient.addColorStop(0, 'rgba(0, 204, 102, 0)');
+    gradient.addColorStop(0.4, 'rgba(0, 204, 102, 0)');
+    gradient.addColorStop(0.5, 'rgba(0, 204, 102, 0.12)');
+    gradient.addColorStop(0.6, 'rgba(0, 204, 102, 0)');
+    gradient.addColorStop(1, 'rgba(0, 204, 102, 0)');
+    
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.roundRect(100, 80, 1000, 470, 24);
+    ctx.fill();
+
     // Draw card border
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 4;
@@ -129,13 +148,13 @@ function ShareCardContent() {
     ctx.stroke();
     
     ctx.fillStyle = '#000000';
-    ctx.font = '900 32px var(--font-geist-sans), sans-serif';
+    setFont(900, 32);
     ctx.fillText('Climbit', 210, 160);
 
     // Brand subtitle
     ctx.fillStyle = '#4b5563'; // gray-600
-    ctx.font = '800 14px var(--font-geist-sans), sans-serif';
-    ctx.fillText('DECISION ENGINE', 340, 157);
+    setFont(800, 14);
+    ctx.fillText('DECISION ENGINE', 350, 157);
 
     // 5. Draw Badge tag
     ctx.fillStyle = '#FFD53D';
@@ -149,40 +168,48 @@ function ShareCardContent() {
     ctx.stroke();
     
     ctx.fillStyle = '#000000';
-    ctx.font = '900 13px var(--font-geist-sans), sans-serif';
+    setFont(900, 13);
     ctx.textAlign = 'center';
-    ctx.fillText(badge.toUpperCase(), 935, 149);
+    ctx.fillText(wrapText(badge.toUpperCase(), 150, 1, measure)[0] ?? '', 935, 149);
     ctx.textAlign = 'left'; // reset
 
     // 6. Draw Persona
     ctx.fillStyle = '#4b5563'; // gray-600
-    ctx.font = '800 16px var(--font-geist-sans), sans-serif';
+    setFont(800, 16);
     ctx.fillText('MY CLIMATE PERSONA', 170, 240);
 
     ctx.fillStyle = '#000000';
-    ctx.font = '900 48px var(--font-geist-sans), sans-serif';
-    ctx.fillText(persona, 170, 295);
+    // Keep clear of the grade stamp on the right; long personas use smaller type on two lines
+    setFont(900, 48);
+    const personaIsLong = measure(persona) > 610;
+    if (personaIsLong) setFont(900, 34);
+    wrapText(persona, 610, 2, measure).forEach((line, i) => {
+      ctx.fillText(line, 170, (personaIsLong ? 280 : 295) + i * 40);
+    });
 
       // 7. Draw Top Action
     ctx.fillStyle = '#4b5563'; // gray-600
-    ctx.font = '800 16px var(--font-geist-sans), sans-serif';
+    setFont(800, 16);
     ctx.fillText('MY BEST NEXT ACTION', 170, 370);
 
     ctx.fillStyle = currentTheme.textAccent;
-    ctx.font = '900 30px var(--font-geist-sans), sans-serif';
-    ctx.fillText(topAction, 170, 420);
+    setFont(900, 30);
+    const [actionLine = ''] = wrapText(topAction, 860, 1, measure);
+    ctx.fillText(actionLine, 170, 420);
     ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1;
-    ctx.strokeText(topAction, 170, 420);
+    ctx.strokeText(actionLine, 170, 420);
 
     // 8. Draw Savings
     ctx.fillStyle = '#4b5563'; // gray-600
-    ctx.font = '800 16px var(--font-geist-sans), sans-serif';
-    ctx.fillText('ESTIMATED IMPACT REDUCTION', 170, 485);
+    setFont(800, 16);
+    const impactLabel = 'ESTIMATED IMPACT REDUCTION';
+    ctx.fillText(impactLabel, 170, 485);
+    const savingsX = 170 + measure(impactLabel) + 20;
 
     ctx.fillStyle = '#000000';
-    ctx.font = '950 24px var(--font-geist-sans), sans-serif';
-    ctx.fillText(`-${savings} kg CO₂ / month`, 490, 485);
+    setFont(950, 24);
+    ctx.fillText(`-${savings} kg CO₂ / month`, savingsX, 485);
 
     // Draw Carbon Grade stamp on canvas
     ctx.save();
@@ -199,30 +226,17 @@ function ShareCardContent() {
     ctx.stroke();
 
     ctx.fillStyle = '#000000';
-    ctx.font = '900 22px var(--font-geist-sans), sans-serif';
+    setFont(900, 22);
     ctx.textAlign = 'center';
     ctx.fillText('GRADE', 0, -5);
-    ctx.font = '950 26px var(--font-geist-sans), sans-serif';
+    setFont(950, 26);
     ctx.fillText(grade, 0, 22);
     ctx.restore();
 
     // URL tag at bottom right
     ctx.fillStyle = '#000000';
-    ctx.font = '900 16px var(--font-geist-sans), sans-serif';
+    setFont(900, 16);
     ctx.fillText('climbit.vercel.app', 850, 500);
-
-    // 9. Add holographic trading card shine
-    const gradient = ctx.createLinearGradient(100, 80, 1100, 550);
-    gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
-    gradient.addColorStop(0.4, 'rgba(255, 255, 255, 0)');
-    gradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.4)');
-    gradient.addColorStop(0.6, 'rgba(255, 255, 255, 0)');
-    gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.roundRect(100, 80, 1000, 470, 24);
-    ctx.fill();
 
     // Save/trigger download
     const dataUrl = canvas.toDataURL('image/png');
@@ -287,7 +301,7 @@ function ShareCardContent() {
 
           <div className="space-y-4 relative z-10 my-auto">
             <div>
-              <span className="text-[10px] text-slate-650 font-black tracking-wider uppercase block">
+              <span className="text-[10px] text-slate-600 font-black tracking-wider uppercase block">
                 My Climate Persona
               </span>
               <h2 className="text-2xl md:text-3xl font-black text-slate-950 tracking-tight mt-0.5">
@@ -296,10 +310,10 @@ function ShareCardContent() {
             </div>
 
             <div>
-              <span className="text-[10px] text-slate-655 font-black tracking-wider uppercase block">
+              <span className="text-[10px] text-slate-600 font-black tracking-wider uppercase block">
                 My Best Next Action
               </span>
-              <h3 className="text-lg md:text-xl font-black tracking-tight mt-0.5 animate-pulse" style={{ WebkitTextStroke: '1px black', color: currentTheme.textAccent }}>
+              <h3 className="text-lg md:text-xl font-black tracking-tight mt-0.5" style={{ WebkitTextStroke: '1px black', color: currentTheme.textAccent }}>
                 {topAction}
               </h3>
             </div>
@@ -308,7 +322,7 @@ function ShareCardContent() {
           <div className="flex justify-between items-center relative z-10 border-t-2 border-black pt-4">
             <div>
               <span className="text-[9px] text-slate-500 font-black block uppercase">Est. Reduction</span>
-              <span className="text-xs font-black text-slate-850">-{savings} kg CO₂ / month</span>
+              <span className="text-xs font-black text-slate-800">-{savings} kg CO₂ / month</span>
             </div>
             <span className="text-[10px] font-black text-slate-950">climbit.vercel.app</span>
           </div>
@@ -377,6 +391,7 @@ function ShareCardContent() {
             <div className="relative">
               <textarea
                 readOnly
+                aria-label="LinkedIn caption"
                 value={displayCaption}
                 className="w-full h-40 bg-white border-2 border-black rounded-xl p-3.5 text-xs text-slate-900 font-mono resize-none focus:outline-none focus:border-black"
                 id="share-caption-textarea"
@@ -387,7 +402,6 @@ function ShareCardContent() {
                 title="Copy caption"
                 aria-label="Copy LinkedIn caption to clipboard"
                 id="copy-caption-btn"
-                disabled={!shareData}
               >
                 {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               </button>
@@ -400,7 +414,7 @@ function ShareCardContent() {
         </Card>
 
         {/* Back navigation */}
-        <Link href="/dashboard" className="inline-flex items-center gap-2 text-xs font-black text-slate-700 hover:text-emerald-600 transition-colors focus-visible:ring-3 focus-visible:ring-black rounded-lg p-1 outline-none">
+        <Link href="/dashboard" className="inline-flex items-center gap-2 text-xs font-black text-slate-700 hover:text-emerald-700 transition-colors focus-visible:ring-3 focus-visible:ring-black rounded-lg p-1 outline-none">
           <ArrowLeft className="h-4 w-4" />
           Back to Dashboard
         </Link>

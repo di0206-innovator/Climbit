@@ -29,13 +29,14 @@ export default function HistoryChart({ history }: HistoryChartProps) {
     return <div className="w-full h-[300px]" id="history-chart-wrapper" />;
   }
 
+  const summary = `Monthly footprint history: ${data.map((d) => `${d.name}, ${d.footprint} kg CO₂`).join('; ') || 'no entries yet'}.`;
+
   return (
-    <div className="w-full h-[300px]" id="history-chart-wrapper">
-      <ResponsiveContainer width="99%" height="100%" minHeight={200}>
+    <div className="w-full h-[300px]" id="history-chart-wrapper" role="img" aria-label={summary}>
+      <ResponsiveContainer width="99%" height="100%" minHeight={200} initialDimension={{ width: 500, height: 300 }}>
         <LineChart
+          accessibilityLayer={false}
           data={data}
-          width={500}
-          height={300}
           margin={{
             top: 20,
             right: 30,
@@ -44,7 +45,7 @@ export default function HistoryChart({ history }: HistoryChartProps) {
           }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-          <XAxis dataKey="name" stroke="#0f172a" fontSize={12} fontWeight={700} tickMargin={10} />
+          <XAxis dataKey="name" stroke="#0f172a" fontSize={12} fontWeight={700} tickMargin={10} height={45} />
           <YAxis stroke="#0f172a" fontSize={12} fontWeight={700} tickFormatter={(val) => `${val} kg`} />
           <Tooltip 
             contentStyle={{ 
