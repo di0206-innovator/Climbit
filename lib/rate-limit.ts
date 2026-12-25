@@ -25,7 +25,7 @@ function pruneBuckets(now: number) {
   limits.forEach((bucket, key) => {
     if (now - bucket.lastRefill >= REFILL_WINDOW_MS) limits.delete(key);
   });
-  // Still full of active users: evict the oldest so memory stays bounded.
+  // Still full of active users: evict the least recently active so memory stays bounded.
   while (limits.size >= MAX_BUCKETS) {
     limits.delete(limits.keys().next().value as string);
   }
@@ -40,6 +40,11 @@ function pruneBuckets(now: number) {
 export function rateLimit(identifier: string): boolean {
   const now = Date.now();
   let bucket = limits.get(identifier);
+  // Re-inserting keeps the map ordered by last use, so eviction drops idle users first
+  if (bucket) {
+    limits.delete(identifier);
+    limits.set(identifier, bucket);
+  }
 
   if (!bucket) {
     if (limits.size >= MAX_BUCKETS) pruneBuckets(now);
@@ -56,24 +61,36 @@ export function rateLimit(identifier: string): boolean {
   return true;
 }
 
-/** Counts requests in a fixed window in Redis. Throws if Redis can't be reached. */
+/** The same token bucket as rateLimit(), run atomically in Redis. */
+const TOKEN_BUCKET_SCRIPT = `
+local max, window = tonumber(ARGV[1]), tonumber(ARGV[2])
+local time = redis.call('TIME')
+local now = time[1] * 1000 + math.floor(time[2] / 1000)
+local bucket = redis.call('HMGET', KEYS[1], 'tokens', 'at')
+local tokens = tonumber(bucket[1]) or max
+local at = tonumber(bucket[2]) or now
+tokens = math.min(max, tokens + (now - at) / window * max)
+local allowed = tokens >= 1 and 1 or 0
+redis.call('HSET', KEYS[1], 'tokens', tostring(tokens - allowed), 'at', now)
+redis.call('PEXPIRE', KEYS[1], window)
+return allowed`;
+
+/** Throws if Redis can't be reached. */
 async function redisRateLimit(url: string, token: string, identifier: string): Promise<boolean> {
-  const window = Math.floor(Date.now() / REFILL_WINDOW_MS);
-  const key = `climbit:rate:${identifier}:${window}`;
-  const response = await fetch(`${url.replace(/\/$/, '')}/multi-exec`, {
+  const response = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify([['INCR', key], ['PEXPIRE', key, REFILL_WINDOW_MS]]),
+    body: JSON.stringify(['EVAL', TOKEN_BUCKET_SCRIPT, 1, `climbit:rate:${identifier}`, RATE_LIMIT_MAX, REFILL_WINDOW_MS]),
     cache: 'no-store',
     signal: AbortSignal.timeout(2_000),
   });
   if (!response.ok) throw new Error(`Redis responded with ${response.status}`);
-  const count = (await response.json())?.[0]?.result;
-  if (typeof count !== 'number') throw new Error('Unexpected Redis response');
-  return count <= RATE_LIMIT_MAX;
+  const { result } = await response.json();
+  if (result !== 0 && result !== 1) throw new Error('Unexpected Redis response');
+  return result === 1;
 }
 
-/** Returns true if the user may make another request. Falls back to memory if Redis fails. */
+/** Returns true if the user may make another request. If Redis fails, the in-memory limit still applies. */
 export async function checkRateLimit(identifier: string): Promise<boolean> {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;

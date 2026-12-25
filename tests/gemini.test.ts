@@ -6,10 +6,14 @@ import {
   generateShareCaption, 
   generateWeeklyReflection 
 } from '../lib/gemini';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { OnboardingAnswers, FootprintResult, RecommendationResult } from '../types';
 
-vi.mock('@google/generative-ai');
+const mockGenerateContent = vi.hoisted(() => vi.fn());
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: class {
+    models = { generateContent: mockGenerateContent };
+  },
+}));
 
 describe('gemini API utilities', () => {
   const baseAnswers: OnboardingAnswers = {
@@ -58,20 +62,9 @@ describe('gemini API utilities', () => {
     relevanceReason: 'Directly targets diet'
   };
 
-  let mockGenerateContent: any;
-
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.GEMINI_API_KEY = 'mock_api_key';
-    
-    mockGenerateContent = vi.fn();
-    vi.mocked(GoogleGenerativeAI).mockImplementation(function() {
-      return {
-        getGenerativeModel: () => ({
-          generateContent: mockGenerateContent
-        })
-      };
-    } as any);
   });
 
   it('should return fallback profile summary if GEMINI_API_KEY is not set', async () => {
@@ -83,13 +76,11 @@ describe('gemini API utilities', () => {
 
   it('should successfully parse profile summary from Gemini', async () => {
     mockGenerateContent.mockResolvedValue({
-      response: {
-        text: () => JSON.stringify({
+      text: JSON.stringify({
           personaTitle: 'AI Generated Title',
           personaSummary: 'AI Summary',
           topOpportunity: 'AI Opportunity'
         })
-      }
     });
 
     const res = await generateProfileSummary(baseAnswers, baseFootprint);
@@ -106,13 +97,11 @@ describe('gemini API utilities', () => {
 
   it('should generate recommendation explanation', async () => {
     mockGenerateContent.mockResolvedValue({
-      response: {
-        text: () => JSON.stringify({
+      text: JSON.stringify({
           headline: 'Wow!',
           explanation: 'Because it saves lots of CO2',
           whyItFits: 'Matches your diet'
         })
-      }
     });
 
     const res = await generateRecommendationExplanation(baseAction, baseFootprint);
@@ -128,27 +117,29 @@ describe('gemini API utilities', () => {
 
   it('should generate objection handler', async () => {
     mockGenerateContent.mockResolvedValue({
-      response: {
-        text: () => JSON.stringify({
-          fallbackAction: 'Take the bus',
-          reason: 'Cheaper',
-          nextBestStep: 'Check schedules'
-        })
-      }
+      text: JSON.stringify({ fallbackAction: baseAction.title, reason: 'Cheaper', nextBestStep: 'Check schedules' }),
     });
 
     const res = await generateObjectionHandler('Buy a Tesla', [baseAction], baseFootprint);
-    expect(res.fallbackAction).toBe('Take the bus');
+    expect(res).toEqual({ fallbackAction: baseAction.title, reason: 'Cheaper', nextBestStep: 'Check schedules' });
+  });
+
+  it('never suggests the action the user just rejected', async () => {
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({ fallbackAction: 'Buy a Tesla', reason: 'Cheaper', nextBestStep: 'Check schedules' }),
+    });
+
+    const res = await generateObjectionHandler('Buy a Tesla', [baseAction], baseFootprint);
+    expect(res.fallbackAction).toBe(baseAction.title);
+    expect(res.reason).not.toBe('Cheaper');
   });
 
   it('should generate share caption', async () => {
     mockGenerateContent.mockResolvedValue({
-      response: {
-        text: () => JSON.stringify({
+      text: JSON.stringify({
           caption: 'My footprint is tiny!',
           hashtags: ['#green']
         })
-      }
     });
 
     const res = await generateShareCaption('Veggie Saver', 'Eat less meat', baseFootprint);
@@ -158,16 +149,29 @@ describe('gemini API utilities', () => {
 
   it('should generate weekly reflection', async () => {
     mockGenerateContent.mockResolvedValue({
-      response: {
-        text: () => JSON.stringify({
+      text: JSON.stringify({
           summary: 'Good week',
           focusNextWeek: 'Eat beans',
           motivationLine: 'Keep going'
         })
-      }
     });
 
     const res = await generateWeeklyReflection(baseFootprint, 1, 4);
     expect(res.summary).toBe('Good week');
+  });
+
+  it('accepts JSON wrapped in a Markdown fence', async () => {
+    const reply = { personaTitle: 'Fenced', personaSummary: 's', topOpportunity: 'o' };
+    mockGenerateContent.mockResolvedValue({ text: '```json\n' + JSON.stringify(reply) + '\n```' });
+    expect(await generateProfileSummary(baseAnswers, baseFootprint)).toEqual(reply);
+  });
+
+  it('asks for the expected schema', async () => {
+    mockGenerateContent.mockResolvedValue({ text: '{}' });
+    await generateProfileSummary(baseAnswers, baseFootprint);
+    expect(mockGenerateContent.mock.calls[0][0].config.responseJsonSchema).toMatchObject({
+      type: 'object',
+      required: ['personaTitle', 'personaSummary', 'topOpportunity'],
+    });
   });
 });

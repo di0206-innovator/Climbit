@@ -7,7 +7,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Gemini](https://img.shields.io/badge/Google-Gemini_3.8_Flash-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
+[![Gemini](https://img.shields.io/badge/Google-Gemini_3.5_Flash--Lite-4285F4?logo=google&logoColor=white)](https://ai.google.dev/)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres_%2B_RLS-3FCF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 [![Clerk](https://img.shields.io/badge/Auth-Clerk-6C47FF?logo=clerk&logoColor=white)](https://clerk.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
@@ -31,8 +31,8 @@ Instead of simply calculating a user's carbon footprint and throwing an intimida
 | Metric | Result |
 | :--- | :--- |
 | **Leaderboard Climb** | Rank **28,897 → 449** (Top 500 in a 12-hour sprint) |
-| **Accessibility** | **0 Axe violations** on every page, all default rules enabled |
-| **Automated Test Suite** | **89 Vitest unit tests** and **8 Playwright tests** (E2E + Axe a11y) |
+| **Accessibility** | **0 Axe violations** on every page with the default rules (Clerk's own development popup is excluded) |
+| **Automated Tests** | Vitest unit tests and Playwright browser tests (user flows + Axe) |
 | **Lint & Type Safety** | **0 ESLint warnings**, Zod-validated input and AI output |
 
 ---
@@ -46,7 +46,7 @@ We deliberately chose the hard path—not a brittle wrapper around an AI API, bu
 - **Token-Bucket Rate Limiter** on Server Actions: 30 requests per user per minute, shared across instances through Redis when configured.
 - **Stable Chart Layout:** charts load in fixed-size containers, so they don't shift the page.
 - **Vitest & Playwright E2E Suites** validating Zod schemas, carbon math, Server Actions, data sync, and accessibility via `@axe-core/playwright`.
-- **Zero Silent Ghost Errors**—hunting down unused `catch` variables and unhandled Supabase JWT sync warnings to achieve a **0-warning ESLint build**.
+- **Visible Sync Errors:** the dashboard says so when it can't sync, or when another device changed the profile first.
 
 ---
 
@@ -58,7 +58,7 @@ Most carbon footprint tools stop at a basic question:
 Climbit answers the critical follow-up:
 > *"What should I actually do about it right now?"*
 
-Awareness alone rarely changes behavior. Large, abstract numbers followed by overwhelming checklists cause decision fatigue. By combining **deterministic carbon modeling** with **AI-powered personalization**, Climbit shifts from *tracking* to *decision intelligence*—negotiating practical actions that fit each user's real lifestyle, budget, and willingness to change.
+Awareness alone rarely changes behavior. Large, abstract numbers followed by overwhelming checklists cause decision fatigue. By combining **deterministic carbon modeling** with **AI-powered personalization**, Climbit shifts from *tracking* to *decision intelligence*—suggesting practical actions that fit each user's real lifestyle, budget, and willingness to change.
 
 ---
 
@@ -66,17 +66,17 @@ Awareness alone rarely changes behavior. Large, abstract numbers followed by ove
 
 Climbit enforces a strict separation of concerns: **AI assists, deterministic logic decides.**
 
-Large Language Models hallucinate math. So we refused to let the LLM calculate footprints. Strict TypeScript algorithms handle all emissions and ROI math, while Gemini serves strictly as a semantic interpretation, multimodal extraction, and negotiation layer.
+Large Language Models hallucinate math. So we refused to let the LLM calculate footprints. Strict TypeScript algorithms handle all emissions and ROI math, while Gemini serves strictly as a semantic interpretation, multimodal extraction, and wording layer. The one estimate it makes, for an activity you photograph or describe, is labelled and kept out of your footprint total.
 
 ```mermaid
 flowchart TD
     A["User Inputs (Onboarding)"] --> B["Carbon Engine (Deterministic TypeScript)"]
     B --> C["ROI Ranking Engine (Weighted Math)"]
-    C --> D["Persona"]
-    C --> E["Insights"]
-    C --> F["Challenges"]
-    D & E & F --> G["Gemini Layer (Server Actions + Strict Zod JSON Schema)"]
-    G --> H["Climbit Dashboard (Next.js App Router)"]
+    B --> H["Climbit Dashboard (Next.js App Router)"]
+    C --> H
+    C --> G["Gemini (Server Actions, replies validated with Zod)"]
+    R["Receipt photos & voice transcripts"] --> G
+    G -->|"Persona wording, explanations, captions, activity estimates"| H
 ```
 
 Every AI request flows through **Next.js Server Actions**. API keys never touch the client, and every payload is strictly parsed and validated against Zod schemas before reaching React state.
@@ -85,12 +85,12 @@ Every AI request flows through **Next.js Server Actions**. API keys never touch 
 
 ## 🤖 Why Gemini?
 
-We chose Google Gemini (`gemini-3.8-flash`) for four concrete architectural reasons:
+We chose Google Gemini (`gemini-3.5-flash-lite`) for four concrete architectural reasons:
 
 1. **Strict JSON Generation:** `responseMimeType: 'application/json'` returns JSON, which is then validated against Zod schemas. Invalid replies fall back to built-in text.
 2. **Multimodal Vision:** Users snap a photo of a receipt or utility bill; Gemini extracts the context instantly.
 3. **Voice Context Processing:** Turns messy audio transcripts into structured carbon categories using fast semantic intent detection.
-4. **Sub-Second Latency:** Gemini sits on the critical path of onboarding—Flash delivers the right balance of reasoning quality and speed.
+4. **Speed:** Flash is fast enough to fill in wording after the dashboard has loaded. Nothing waits for it: results appear immediately with built-in text.
 
 ---
 
@@ -111,7 +111,7 @@ $$\text{ROI} = \left( \text{CarbonScore} \times 0.45 + \text{EffortScore} \times
 
 - **AI Auto-Logger (Vision & Voice):** Frictionless logging powered by Gemini multimodal input.
 - **Predictive "Path to Net Zero" Modeling:** 5-year projection chart comparing no change, your selected actions, and a net-zero path.
-- **Carbon Negotiator:** Built-in objection handler that negotiates realistic alternatives when an action conflicts with your budget, schedule, or constraints.
+- **Alternatives:** if the top action isn't practical, "I can't do this" suggests another from your ranked list.
 - **Holographic Trading Cards:** Exportable Neo-Brutalist "Climate Persona" cards with CSS/Canvas holographic shine effects.
 - **Installable Accessible PWA:** Offline-capable Progressive Web App with semantic ARIA labels, and full keyboard navigation.
 
@@ -125,7 +125,7 @@ $$\text{ROI} = \left( \text{CarbonScore} \times 0.45 + \text{EffortScore} \times
 | **Styling & Motion** | Tailwind CSS, Framer Motion, Lucide Icons |
 | **Data Visualization** | Recharts 3 |
 | **State & Validation** | Zustand 5, Zod 4 |
-| **AI & Multimodal** | Google Generative AI (`gemini-3.8-flash`) |
+| **AI & Multimodal** | Google Generative AI (`gemini-3.5-flash-lite`) |
 | **Auth & Database** | Clerk Auth, Supabase (PostgreSQL + RLS) |
 | **Testing & Quality** | Vitest, Playwright, `@axe-core/playwright`, ESLint |
 
@@ -135,17 +135,33 @@ $$\text{ROI} = \left( \text{CarbonScore} \times 0.45 + \text{EffortScore} \times
 
 ```text
 Climbit/
-├── app/                  # Next.js App Router (pages, layouts, Server Actions)
-│   ├── actions/          # Secure Server Actions (AI, Vision, Voice)
-│   └── dashboard/        # Authenticated user dashboard
-├── components/           # Strictly typed, reusable React UI components
-├── data/                 # Static datasets & reference constants
-├── lib/                  # Core business logic
+├── app/                  # Next.js App Router
+│   ├── actions/          # Server Actions (AI text, vision, voice)
+│   ├── onboarding/       # 8 questions and a review screen
+│   ├── dashboard/        # Results, simulator, history, AI logger
+│   ├── insights/         # Methodology
+│   └── share/            # Shareable card
+├── components/           # React UI components
+├── data/                 # Action catalog
+├── lib/
 │   ├── carbon.ts         # Deterministic math & ROI engine
-│   ├── env.ts            # Zod runtime environment validation
-│   ├── rate-limit.ts     # Rate limiter (Redis or in-memory)
+│   ├── projection.ts     # 5-year projection
+│   ├── history.ts        # Monthly history
+│   ├── gemini.ts         # Gemini client, prompts & fallbacks
+│   ├── extraction.ts     # Footprint estimates from photos & speech
+│   ├── action-result.ts  # Sign-in and rate-limit checks for actions
+│   ├── rate-limit.ts     # Token-bucket rate limiter (Redis or in-memory)
+│   ├── auth.ts           # Current user (Clerk)
+│   ├── supabase.ts       # Loading & saving profiles
+│   ├── session.ts        # Per-user local data on shared devices
+│   ├── store.ts          # Zustand store
+│   ├── csp.ts            # Content Security Policy
+│   ├── env.ts            # Environment validation
+│   ├── image.ts          # Photo downscaling
+│   ├── share.ts          # Captions & text wrapping
 │   └── validation/       # Zod schemas
-├── tests/                # Vitest unit tests & Playwright E2E/a11y suite
+├── middleware.ts         # Clerk session & CSP nonce
+├── tests/                # Vitest unit tests & Playwright browser tests
 ├── types/                # Shared TypeScript definitions
 └── supabase_schema.sql   # Relational database schema & RLS policies
 ```
@@ -176,7 +192,7 @@ Create `.env.local` and populate your keys:
 ```env
 GEMINI_API_KEY=your-gemini-api-key-here
 # Optional: override the default model
-# GEMINI_MODEL=gemini-3.8-flash
+# GEMINI_MODEL=gemini-3.5-flash-lite
 # Optional: public URL used in link previews
 # NEXT_PUBLIC_SITE_URL=https://climbit.vercel.app
 # Optional: Upstash Redis, to share rate limits across server instances
@@ -189,7 +205,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 ```
 
 ### 3. Set Up the Database
-Run [supabase_schema.sql](./supabase_schema.sql) in the Supabase SQL Editor. It is safe to re-run, and existing deployments must re-run it to get new columns. In Clerk, create a JWT template named `supabase` that includes the claim `"role": "authenticated"`.
+Run [supabase_schema.sql](./supabase_schema.sql) in the Supabase SQL Editor. It is safe to re-run, and existing deployments must re-run it to get new columns. Then connect Clerk to Supabase with Clerk's [Supabase integration](https://clerk.com/docs/integrations/databases/supabase). An existing JWT template named `supabase` also works if it includes the claim `"role": "authenticated"`.
 
 ### 4. Run Development Server
 ```bash
@@ -201,7 +217,8 @@ npm run dev
 npm run lint
 npm run typecheck
 npm test
-npm run test:e2e
+npm run test:e2e        # against the development server
+npm run test:e2e:prod   # against the production build
 npm run build
 ```
 

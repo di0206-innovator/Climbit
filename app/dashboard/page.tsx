@@ -11,13 +11,13 @@ import { motion } from 'framer-motion';
 import { useClimbitStore } from '../../lib/store';
 import { OnboardingAnswers } from '../../types';
 import { calculateFootprint, rankActions, generateChallenge, simulateHabits } from '../../lib/carbon';
-import { onboardingSchema } from '../../lib/validation/schemas';
+import { onboardingSchema, parseProfileLists } from '../../lib/validation/schemas';
 import { 
   getProfileSummaryAction, 
   getRecommendationExplanationAction
 } from '../actions/ai';
-import { isSupabaseConfigured, loadUserProfile, saveUserProfile } from '../../lib/supabase';
-import { ANSWERS_KEY, hasUnsyncedChanges, markSynced, reconcileOwner } from '../../lib/session';
+import { getSupabaseToken, isSupabaseConfigured, loadUserProfile, saveUserProfile } from '../../lib/supabase';
+import { ANSWERS_KEY, getGuestAnswers, hasNewerLocalChanges, markSynced, reconcileOwner } from '../../lib/session';
 import { currentMonth, recordMonth, removeSampleHistory } from '../../lib/history';
 
 // Modular Components
@@ -61,13 +61,18 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState<'projection' | 'history'>('projection');
   const [isLogOpen, setIsLogOpen] = useState(false);
   // 'ready' means the cloud profile was read successfully, so it is safe to write.
-  const [cloudStatus, setCloudStatus] = useState<'off' | 'ready' | 'error'>('off');
+  const [cloudStatus, setCloudStatus] = useState<'off' | 'ready' | 'error' | 'conflict'>('off');
   const [loadFailed, setLoadFailed] = useState(false);
+  // Answers given while signed out by someone whose account already has a profile
+  const [guestAnswers, setGuestAnswers] = useState<OnboardingAnswers | null>(null);
   const lastSavedRef = useRef<string | null>(null);
+  const cloudVersionRef = useRef<string | null>(null);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   // Load answers from Supabase or fallback to localStorage
   useEffect(() => {
     let active = true;
+    let redirectTimeout: ReturnType<typeof setTimeout> | undefined;
 
     // Timeout fallback if Clerk takes too long to load (prevents loader freeze)
     const fallbackTimeout = setTimeout(() => {
@@ -82,22 +87,24 @@ export default function Dashboard() {
       let usedSupabase = false;
       let cloudFailed = false;
       lastSavedRef.current = null;
+      cloudVersionRef.current = null;
 
       if (clerkLoaded) reconcileOwner(userId);
 
       if (clerkLoaded && userId && isSupabaseConfigured()) {
         try {
-          const token = await getToken({ template: 'supabase' });
-          if (!token) throw new Error('Clerk returned no Supabase token');
-          const profile = await loadUserProfile(token, userId);
-          // Changes that never reached the account are newer than the cloud copy
-          if (profile?.answers_json && !hasUnsyncedChanges()) {
+          const profile = await loadUserProfile(await getSupabaseToken(getToken), userId);
+          if (!active) return;
+          cloudVersionRef.current = profile?.updated_at ?? null;
+          if (profile?.answers_json && !hasNewerLocalChanges(profile.updated_at)) {
+            const guest = onboardingSchema.safeParse(JSON.parse(getGuestAnswers() ?? 'null'));
+            const cloud = onboardingSchema.safeParse(profile.answers_json);
+            if (guest.success && cloud.success && JSON.stringify(guest.data) !== JSON.stringify(cloud.data)) {
+              setGuestAnswers(guest.data);
+            }
             rawAnswers = JSON.stringify(profile.answers_json);
             usedSupabase = true;
-            if (profile.selected_actions) store.setSelectedActions(profile.selected_actions);
-            if (profile.history_json) store.setHistory(profile.history_json);
-            if (profile.activity_log_json) store.setActivityLog(profile.activity_log_json);
-            if (profile.completed_milestones) useClimbitStore.setState({ completedMilestones: profile.completed_milestones });
+            useClimbitStore.setState(parseProfileLists(profile));
           }
         } catch (err) {
           console.error('Could not load profile from Supabase:', err);
@@ -114,6 +121,12 @@ export default function Dashboard() {
       // Don't send a returning user to onboarding just because the request failed
       if (!rawAnswers && cloudFailed) {
         setLoadFailed(true);
+        return;
+      }
+
+      // Clerk may still be loading, and a signed-in user's answers may be in the cloud
+      if (!rawAnswers && !clerkLoaded) {
+        redirectTimeout = setTimeout(() => active && router.push('/onboarding'), 6000);
         return;
       }
 
@@ -191,6 +204,7 @@ export default function Dashboard() {
     return () => {
       active = false;
       clearTimeout(fallbackTimeout);
+      clearTimeout(redirectTimeout);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, isLoaded, userId]);
@@ -204,21 +218,27 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.selectedActions, store.footprint]);
 
-  const saveToCloud = useCallback(async () => {
-    if (!userId) return;
-    const payload = getSyncPayload();
-    let saved = false;
-    try {
-      const token = await getToken({ template: 'supabase' });
-      saved = !!token && (await saveUserProfile(token, userId, payload));
-    } catch (err) {
-      console.error('Could not save profile to Supabase:', err);
-    }
-    if (saved) {
-      lastSavedRef.current = JSON.stringify(payload);
-      markSynced(JSON.stringify(getSyncPayload()) === lastSavedRef.current);
-    }
-    setCloudStatus(saved ? 'ready' : 'error');
+  const saveToCloud = useCallback(() => {
+    // One save at a time, so each knows the version the previous one wrote
+    saveQueueRef.current = saveQueueRef.current.then(async () => {
+      const payload = getSyncPayload();
+      const serialized = JSON.stringify(payload);
+      // answers are cleared on sign-out; never save that over the account
+      if (!userId || !payload.answers_json || serialized === lastSavedRef.current) return;
+      try {
+        const token = await getSupabaseToken(getToken);
+        const result = await saveUserProfile(token, userId, payload, cloudVersionRef.current);
+        if (result.status === 'saved') {
+          cloudVersionRef.current = result.updatedAt;
+          lastSavedRef.current = serialized;
+          if (JSON.stringify(getSyncPayload()) === serialized) markSynced(true);
+        }
+        setCloudStatus(result.status === 'saved' ? 'ready' : result.status === 'conflict' ? 'conflict' : 'error');
+      } catch (err) {
+        console.error('Could not save profile to Supabase:', err);
+        setCloudStatus('error');
+      }
+    });
   }, [userId, getToken]);
 
   // Save changes to the account shortly after they happen
@@ -230,6 +250,35 @@ export default function Dashboard() {
     const timer = setTimeout(saveToCloud, 800);
     return () => clearTimeout(timer);
   }, [isInitializing, cloudStatus, saveToCloud, answers, selectedActions, completedMilestones, history, activityLog]);
+
+  // Don't wait for the timer when the user leaves
+  useEffect(() => {
+    if (cloudStatus !== 'ready') return;
+    const flush = () => {
+      if (document.visibilityState === 'hidden') saveToCloud();
+    };
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', flush);
+    };
+  }, [cloudStatus, saveToCloud]);
+
+  const applyGuestAnswers = (next: OnboardingAnswers) => {
+    const nextFootprint = calculateFootprint(next);
+    const ranked = rankActions(next, nextFootprint);
+    localStorage.setItem(ANSWERS_KEY, JSON.stringify(next));
+    store.setCoreData(next, nextFootprint, ranked, generateChallenge(next, ranked));
+    useClimbitStore.setState({
+      selectedActions: ranked.slice(0, 1).map((action) => action.id),
+      completedMilestones: [],
+      history: recordMonth(store.history, currentMonth(), nextFootprint.monthlyTotal, next),
+      profileSummary: null,
+      recExplanation: null,
+      objection: null,
+      weeklyReflection: null,
+    });
+    setGuestAnswers(null);
+  };
 
   const handleDeleteHistory = (id: string) => {
     store.setHistory(store.history.filter((h) => h.id !== id));
@@ -259,15 +308,32 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen neo-grid text-slate-950 selection:bg-emerald-500/30 pb-20">
-      {cloudStatus === 'error' && (
+      {(cloudStatus === 'error' || cloudStatus === 'conflict') && (
         <div role="alert" className="max-w-6xl mx-auto px-4 mt-6">
           <div className="p-3 bg-[#FFEEDD] border-2 border-black rounded-xl text-xs font-bold flex items-center justify-between gap-3">
-            <span>We couldn&apos;t sync with your account. Your changes are saved on this device only.</span>
-            <Button size="sm" variant="outline" onClick={() => window.location.reload()}>Retry</Button>
+            <span>
+              {cloudStatus === 'conflict'
+                ? 'Your profile was changed on another device. Reload to continue with the latest version.'
+                : "We couldn't sync with your account. Your changes are saved on this device only."}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+              {cloudStatus === 'conflict' ? 'Reload' : 'Retry'}
+            </Button>
           </div>
         </div>
       )}
-      <main className="max-w-6xl mx-auto px-4 mt-8 grid lg:grid-cols-3 gap-8">
+      {guestAnswers && (
+        <div role="status" className="max-w-6xl mx-auto px-4 mt-6">
+          <div className="p-3 bg-white border-2 border-black rounded-xl text-xs font-bold flex flex-wrap items-center justify-between gap-3">
+            <span>You answered the questions before logging in. This is your saved profile. Replace it with your new answers?</span>
+            <span className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => setGuestAnswers(null)}>Keep saved</Button>
+              <Button size="sm" onClick={() => applyGuestAnswers(guestAnswers)}>Use new answers</Button>
+            </span>
+          </div>
+        </div>
+      )}
+      <main className="max-w-6xl mx-auto px-4 mt-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
       <h1 className="sr-only">Your climate dashboard</h1>
       
       <LogFootprintModal 
@@ -277,13 +343,7 @@ export default function Dashboard() {
         
         {/* LEFT COLUMN */}
         <div className="lg:col-span-1 space-y-6">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-          >
-            <CarbonOverview />
-          </motion.div>
+          <CarbonOverview />
           
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -336,7 +396,7 @@ export default function Dashboard() {
                       (() => {
                         const baseline = store.history[0].monthlyTotal;
                         const latest = store.history[store.history.length - 1].monthlyTotal;
-                        const pctChange = Math.round(((latest - baseline) / baseline) * 100);
+                        const pctChange = baseline > 0 ? Math.round(((latest - baseline) / baseline) * 100) : 0;
                         const isReduction = pctChange < 0;
                         return (
                           <div className="p-3 bg-slate-50 border-2 border-black rounded-xl flex items-center justify-between gap-2">
@@ -419,27 +479,9 @@ export default function Dashboard() {
 
         {/* MIDDLE & RIGHT COLUMNS */}
         <div className="lg:col-span-2 space-y-6">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.2 }}
-          >
-            <ActionRecommendations />
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.3 }}
-          >
-            <AILoggerPanel />
-          </motion.div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.4 }}
-          >
-            <ChallengeTracker />
-          </motion.div>
+          <ActionRecommendations />
+          <AILoggerPanel />
+          <ChallengeTracker />
         </div>
       </main>
     </div>

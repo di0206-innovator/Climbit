@@ -1,6 +1,7 @@
 'use server';
 
 import { z } from 'zod';
+import { checkCaller, type ActionResult } from '../../lib/action-result';
 import { getUserId } from '../../lib/auth';
 import { checkRateLimit } from '../../lib/rate-limit';
 import { OnboardingAnswers } from '../../types';
@@ -65,10 +66,11 @@ export async function getObjectionHandlerAction(answers: OnboardingAnswers, reje
   const footprint = calculateFootprint(validation.data);
   const ranked = rankActions(validation.data, footprint);
   
-  const rejectedAction = ranked.find(a => a.id === rejectedActionIdValidation.data) || ranked[0];
+  const rejectedAction = ranked.find(a => a.id === rejectedActionIdValidation.data);
+  if (!rejectedAction) throw new Error('Action not found');
   const alternativeActions = ranked.filter(a => a.id !== rejectedActionIdValidation.data);
 
-  return generateObjectionHandler(rejectedAction?.title || 'Unknown Action', alternativeActions, footprint);
+  return generateObjectionHandler(rejectedAction.title, alternativeActions, footprint);
 }
 
 export async function getShareCaptionAction(answers: OnboardingAnswers, personaTitle: string, topActionTitle: string): Promise<ShareCaption> {
@@ -89,17 +91,22 @@ export async function getShareCaptionAction(answers: OnboardingAnswers, personaT
   return generateShareCaption(personaValidation.data, topAction.title, footprint);
 }
 
-export async function getWeeklyReflectionAction(answers: OnboardingAnswers, completedMilestones: number, totalMilestones: number): Promise<WeeklyReflection> {
-  const userId = await getUserId();
-  if (!userId) throw new Error('Unauthorized');
-  if (!(await checkRateLimit(userId))) throw new Error('Rate limit exceeded');
+const progressSchema = z
+  .object({ completed: z.number().int().min(0), total: z.number().int().min(1).max(12) })
+  .refine(({ completed, total }) => completed <= total);
 
-  // Input validation
+export async function getWeeklyReflectionAction(
+  answers: OnboardingAnswers,
+  completedMilestones: number,
+  totalMilestones: number,
+): Promise<ActionResult<WeeklyReflection>> {
+  const denied = await checkCaller();
+  if (denied) return { ok: false, error: denied };
+
   const validation = onboardingSchema.safeParse(answers);
-  const completedValidation = z.number().min(0).max(10).safeParse(completedMilestones);
-  const totalValidation = z.number().min(1).safeParse(totalMilestones);
-  if (!validation.success || !completedValidation.success || !totalValidation.success) throw new Error('Invalid input data');
+  const progress = progressSchema.safeParse({ completed: completedMilestones, total: totalMilestones });
+  if (!validation.success || !progress.success) return { ok: false, error: 'failed' };
 
   const footprint = calculateFootprint(validation.data);
-  return generateWeeklyReflection(footprint, completedValidation.data, totalValidation.data);
+  return { ok: true, data: await generateWeeklyReflection(footprint, progress.data.completed, progress.data.total) };
 }

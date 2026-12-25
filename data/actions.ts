@@ -7,6 +7,7 @@ export const ACTIONS_CATALOG: ActionItem[] = [
     title: 'Swap Cabs for Metro / Transit',
     description: 'Use public transit instead of ride-hailing cabs or personal cars for your daily commute.',
     baseCarbonSavings: 160, // kg CO2 / month
+    remainingEmissions: 35, // public transit, see COMMUTE_EMISSIONS
     baseMoneySavings: 120, // $ / month
     effort: 'medium',
     cost: 'low',

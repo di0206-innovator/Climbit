@@ -26,7 +26,7 @@ export default function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b-3 border-black px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-[0_3px_0_0_#000000] transition-all">
+    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b-3 border-black px-3 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-y-2 shadow-[0_3px_0_0_#000000] transition-all">
       {/* Brand Logo */}
       <Link 
         href="/" 
@@ -43,7 +43,7 @@ export default function Header() {
 
       {/* Center Navigation Links (Hidden on Onboarding Quiz) */}
       {pathname !== '/onboarding' && (
-        <nav className="hidden md:flex items-center gap-6" aria-label="Main Navigation">
+        <nav className="order-last md:order-none w-full md:w-auto flex items-center justify-center gap-6" aria-label="Main Navigation">
           <Link 
             href="/dashboard" 
             className={`text-xs font-black tracking-wide uppercase hover:text-emerald-700 transition-colors focus-visible:ring-2 focus-visible:ring-black rounded px-1.5 py-0.5 outline-none ${
@@ -64,7 +64,7 @@ export default function Header() {
       )}
 
       {/* Right Page Controls & Authentication */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         {/* Dashboard Actions */}
         {pathname === '/dashboard' && (
           <div className="flex items-center gap-2">
@@ -74,7 +74,7 @@ export default function Header() {
               disabled={!hasData}
               variant="outline" 
               size="sm" 
-              className="h-8.5 px-3 border-2" 
+              className="h-8.5 px-2 sm:px-3 border-2" 
               title="Export my data as JSON"
               aria-label="Export my data as JSON"
             >
@@ -86,7 +86,7 @@ export default function Header() {
               href="/onboarding" 
               variant="outline" 
               size="sm" 
-              className="h-8.5 px-3 border-2" 
+              className="h-8.5 px-2 sm:px-3 border-2" 
               title="Retake Onboarding Quiz"
               aria-label="Retake Onboarding Quiz"
             >
@@ -117,16 +117,16 @@ export default function Header() {
         )}
 
         {/* Clerk Sign In / Sign Up buttons styled in custom neo-brutalist theme */}
-        <div className="flex items-center bg-white border-2 border-black h-8.5 px-3.5 rounded-xl shadow-[1.5px_1.5px_0px_0px_#000000]">
+        <div className="flex items-center bg-white border-2 border-black h-8.5 px-2.5 sm:px-3.5 rounded-xl shadow-[1.5px_1.5px_0px_0px_#000000]">
           <Show when="signed-out">
             <SignInButton mode="modal">
-              <button className="text-xs font-black text-slate-950 hover:text-emerald-700 transition-colors outline-none cursor-pointer">
+              <button className="text-xs font-black text-slate-950 hover:text-emerald-700 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-black rounded cursor-pointer">
                 Log In
               </button>
             </SignInButton>
-            <span className="text-slate-300 mx-2 text-xs font-bold">|</span>
+            <span className="text-slate-300 mx-1.5 sm:mx-2 text-xs font-bold">|</span>
             <SignUpButton mode="modal">
-              <button className="text-xs font-black text-emerald-700 hover:text-emerald-800 transition-colors outline-none cursor-pointer">
+              <button className="text-xs font-black text-emerald-700 hover:text-emerald-800 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-black rounded cursor-pointer">
                 Register
               </button>
             </SignUpButton>

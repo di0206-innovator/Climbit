@@ -159,7 +159,7 @@ export default function ActionRecommendations() {
               id={`check-${topAction.id}`}
               checked={selectedActions.includes(topAction.id)}
               onChange={() => toggleAction(topAction.id)}
-              className="h-5 w-5 rounded border-2 border-black text-emerald-700 focus:ring-black bg-white outline-none cursor-pointer"
+              className="h-5 w-5 rounded border-2 border-black text-emerald-700 bg-white outline-none focus-visible:ring-3 focus-visible:ring-black cursor-pointer"
             />
             <span className="text-xs font-black text-slate-900">Include in simulation</span>
           </label>
@@ -227,7 +227,7 @@ export default function ActionRecommendations() {
                         id={`checklist-${action.id}`}
                         checked={isSelected}
                         onChange={() => toggleAction(action.id)}
-                        className="h-4.5 w-4.5 rounded border-2 border-black text-emerald-700 focus:ring-black bg-white cursor-pointer"
+                        className="h-4.5 w-4.5 rounded border-2 border-black text-emerald-700 bg-white outline-none focus-visible:ring-3 focus-visible:ring-black cursor-pointer"
                       />
                       <div className="min-w-0">
                         <span className="font-extrabold text-slate-900 block truncate">

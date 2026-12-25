@@ -13,6 +13,15 @@ const envSchema = z.object({
  * keys fails; local and CI builds only warn, so they work without secrets.
  */
 export function validateEnv() {
+  for (const [a, b] of [
+    ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],
+    ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'],
+  ]) {
+    if (!process.env[a] !== !process.env[b]) {
+      console.warn(`[Climbit] Only one of ${a} and ${b} is set, so the feature stays off. Set both.`);
+    }
+  }
+
   const parsed = envSchema.safeParse({
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,

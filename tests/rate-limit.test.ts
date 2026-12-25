@@ -44,7 +44,17 @@ describe('Rate limiter', () => {
     expect(rateLimit(uniqueUser())).toBe(true);
   });
 
-  it('bounds memory by evicting the oldest users', () => {
+  it('does not evict a user who is still active', () => {
+    const user = uniqueUser();
+    drain(user);
+    for (let i = 0; i < 6_000; i++) {
+      rateLimit(uniqueUser());
+      if (i % 1_000 === 0) rateLimit(user);
+    }
+    expect(rateLimit(user)).toBe(false);
+  });
+
+  it('bounds memory by evicting idle users', () => {
     const user = uniqueUser();
     drain(user);
     for (let i = 0; i < 5_000; i++) rateLimit(uniqueUser());
@@ -62,15 +72,11 @@ describe('Shared rate limiter', () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
-  const stubCount = (count: number) =>
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json([{ result: count }, { result: 1 }])));
-
-  it('uses the count from Redis', async () => {
-    stubCount(RATE_LIMIT_MAX);
+  it('uses the decision made in Redis', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ result: 1 })));
     expect(await checkRateLimit('shared')).toBe(true);
-    stubCount(RATE_LIMIT_MAX + 1);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ result: 0 })));
     expect(await checkRateLimit('shared')).toBe(false);
-    expect(fetch).toHaveBeenCalledWith('https://redis.test/multi-exec', expect.anything());
   });
 
   it('still enforces a limit when Redis is down', async () => {

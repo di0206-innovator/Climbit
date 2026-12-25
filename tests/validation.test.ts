@@ -19,7 +19,8 @@ describe('Onboarding validation schema', () => {
   });
 
   it('rejects missing required fields', () => {
-    const { role, ...partial } = validData;
+    const partial: Partial<typeof validData> = { ...validData };
+    delete partial.role;
     const result = onboardingSchema.safeParse(partial);
     expect(result.success).toBe(false);
   });

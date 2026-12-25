@@ -7,7 +7,7 @@ create or replace function requesting_user_id()
 returns text
 language sql stable
 as $$
-  select nullif(current_setting('request.jwt.claims', true)::json->>'sub', '')::text;
+  select nullif(nullif(current_setting('request.jwt.claims', true), '')::json->>'sub', '');
 $$;
 
 -- 2. User profiles
@@ -31,7 +31,8 @@ alter table user_profiles add column if not exists activity_log_json jsonb defau
 alter table user_profiles add column if not exists updated_at timestamp with time zone default timezone('utc'::text, now()) not null;
 
 -- 4. Row Level Security
--- The Clerk "supabase" JWT template must include the claim "role": "authenticated".
+-- Clerk tokens must include the claim "role": "authenticated". Clerk's Supabase integration
+-- adds it; if you use a JWT template named "supabase" instead, add it there.
 alter table user_profiles enable row level security;
 
 drop policy if exists "Users can read their own profile." on user_profiles;

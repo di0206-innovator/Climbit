@@ -23,7 +23,7 @@ export function buildCsp(nonce: string, isDev: boolean): string {
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     "img-src 'self' data: blob: https://img.clerk.com",
-    `connect-src 'self'${isDev ? ' ws:' : ''} ${clerk} https://*.protect.clerk.com:* https://*.supabase.co https://vitals.vercel-analytics.com`,
+    `connect-src 'self'${isDev ? ' ws:' : ''} ${clerk} https://*.protect.clerk.com:* https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.supabase.co https://vitals.vercel-analytics.com`,
     `frame-src 'self' ${clerk} https://challenges.cloudflare.com`,
     "object-src 'none'",
     "base-uri 'self'",

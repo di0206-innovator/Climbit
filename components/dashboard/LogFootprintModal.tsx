@@ -3,10 +3,46 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Calendar, Bike, Bus, Car, Truck, Carrot, Egg, Soup, Drumstick, Wind, Snowflake, Zap, Package, ShoppingBag, Train, Plane, Map, Info } from 'lucide-react';
 import Button from '../ui/button';
+import OptionGroup, { type Option } from '../ui/option-group';
 import { useClimbitStore } from '../../lib/store';
 import { OnboardingAnswers } from '../../types';
 import { calculateFootprint } from '../../lib/carbon';
 import { currentMonth, recordMonth } from '../../lib/history';
+
+const COMMUTE_OPTIONS: Option<OnboardingAnswers['commuteMode']>[] = [
+  { value: 'walk_cycle', label: 'Walk/Bike', icon: Bike },
+  { value: 'public_transit', label: 'Transit', icon: Bus },
+  { value: 'personal_vehicle', label: 'Car', icon: Car },
+  { value: 'cab', label: 'Cab', icon: Truck },
+];
+const DIET_OPTIONS: Option<OnboardingAnswers['dietPattern']>[] = [
+  { value: 'vegan', label: 'Vegan', icon: Carrot },
+  { value: 'vegetarian', label: 'Veg', icon: Egg },
+  { value: 'flexitarian', label: 'Flexi', icon: Soup },
+  { value: 'meat_heavy', label: 'Meat', icon: Drumstick },
+];
+const AC_OPTIONS: Option<OnboardingAnswers['acUsageProxy']>[] = [
+  { value: 'none', label: 'Fan Only', icon: Wind },
+  { value: 'low', label: 'Low', icon: Wind },
+  { value: 'medium', label: 'Med', icon: Snowflake },
+  { value: 'high', label: 'High', icon: Snowflake },
+];
+const ELECTRICITY_OPTIONS: Option<OnboardingAnswers['electricityUsageProxy']>[] = [
+  { value: 'low', label: 'Low Load', icon: Zap },
+  { value: 'medium', label: 'Standard', icon: Zap },
+  { value: 'high', label: 'Heavy Load', icon: Zap },
+];
+const DELIVERY_OPTIONS: Option<OnboardingAnswers['deliveryFrequency']>[] = [
+  { value: 'rarely', label: 'Rarely', icon: Package },
+  { value: 'weekly', label: 'Weekly', icon: ShoppingBag },
+  { value: 'multiple_times_weekly', label: '3-4/wk', icon: Truck },
+  { value: 'daily', label: 'Daily', icon: Zap },
+];
+const TRAVEL_OPTIONS: Option<OnboardingAnswers['travelFrequency']>[] = [
+  { value: 'rarely', label: 'Rarely', icon: Train },
+  { value: 'occasionally', label: '1-3 flights/yr', icon: Map },
+  { value: 'frequently', label: 'Monthly flights', icon: Plane },
+];
 
 interface LogFootprintModalProps {
   isOpen: boolean;
@@ -60,7 +96,7 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
         onClose();
       } else if (e.key === 'Tab') {
         // Keep focus inside the dialog
-        const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), select');
+        const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"]), select');
         if (!focusable?.length) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
@@ -159,6 +195,11 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
                 </option>
               ))}
             </select>
+            {store.history.some((h) => h.date === date) && (
+              <p id="log-replace-note" className="text-[10px] font-bold text-red-700">
+                You already logged this month. Saving replaces that entry.
+              </p>
+            )}
           </div>
 
           <div className="border-t-2 border-dashed border-slate-200 pt-3 space-y-4">
@@ -167,189 +208,12 @@ export default function LogFootprintModal({ isOpen, onClose }: LogFootprintModal
               <span>We prefilled your answers below with your current onboarding profile. Modify only what differed during this target month.</span>
             </div>
 
-            {/* Commute Mode */}
-            <div className="space-y-1.5">
-              <span id="log-commute-label" className="text-slate-950 uppercase tracking-wider text-[10px] font-black block">Commute Mode</span>
-              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-labelledby="log-commute-label">
-                {[
-                  { val: 'walk_cycle', label: 'Walk/Bike', icon: Bike },
-                  { val: 'public_transit', label: 'Transit', icon: Bus },
-                  { val: 'personal_vehicle', label: 'Car', icon: Car },
-                  { val: 'cab', label: 'Cab', icon: Truck },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const isSel = commute === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      onClick={() => setCommute(opt.val as OnboardingAnswers['commuteMode'])}
-                      className={`p-2 border-2 border-black rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSel ? 'bg-[#FFD53D] shadow-none translate-y-[1px]' : 'bg-white hover:bg-slate-50 shadow-[1.5px_1.5px_0px_0px_#000000]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-slate-950" />
-                      <span className="text-[9px] font-black">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Diet Pattern */}
-            <div className="space-y-1.5">
-              <span id="log-diet-label" className="text-slate-950 uppercase tracking-wider text-[10px] font-black block">Diet</span>
-              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-labelledby="log-diet-label">
-                {[
-                  { val: 'vegan', label: 'Vegan', icon: Carrot },
-                  { val: 'vegetarian', label: 'Veg', icon: Egg },
-                  { val: 'flexitarian', label: 'Flexi', icon: Soup },
-                  { val: 'meat_heavy', label: 'Meat', icon: Drumstick },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const isSel = diet === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      onClick={() => setDiet(opt.val as OnboardingAnswers['dietPattern'])}
-                      className={`p-2 border-2 border-black rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSel ? 'bg-[#FFD53D] shadow-none translate-y-[1px]' : 'bg-white hover:bg-slate-50 shadow-[1.5px_1.5px_0px_0px_#000000]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-slate-950" />
-                      <span className="text-[9px] font-black">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* AC Usage */}
-            <div className="space-y-1.5">
-              <span id="log-ac-label" className="text-slate-950 uppercase tracking-wider text-[10px] font-black block">Air Conditioning</span>
-              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-labelledby="log-ac-label">
-                {[
-                  { val: 'none', label: 'Fan Only', icon: Wind },
-                  { val: 'low', label: 'Low', icon: Wind },
-                  { val: 'medium', label: 'Med', icon: Snowflake },
-                  { val: 'high', label: 'High', icon: Snowflake },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const isSel = ac === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      onClick={() => setAc(opt.val as OnboardingAnswers['acUsageProxy'])}
-                      className={`p-2 border-2 border-black rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSel ? 'bg-[#FFD53D] shadow-none translate-y-[1px]' : 'bg-white hover:bg-slate-50 shadow-[1.5px_1.5px_0px_0px_#000000]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-slate-950" />
-                      <span className="text-[9px] font-black">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Electricity Usage */}
-            <div className="space-y-1.5">
-              <span id="log-electricity-label" className="text-slate-950 uppercase tracking-wider text-[10px] font-black block">Household Electricity</span>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-labelledby="log-electricity-label">
-                {[
-                  { val: 'low', label: 'Low Load', icon: Zap },
-                  { val: 'medium', label: 'Standard', icon: Zap },
-                  { val: 'high', label: 'Heavy Load', icon: Zap },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const isSel = electricity === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      onClick={() => setElectricity(opt.val as OnboardingAnswers['electricityUsageProxy'])}
-                      className={`p-2 border-2 border-black rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSel ? 'bg-[#FFD53D] shadow-none translate-y-[1px]' : 'bg-white hover:bg-slate-50 shadow-[1.5px_1.5px_0px_0px_#000000]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-slate-950" />
-                      <span className="text-[9px] font-black">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Delivery Frequency */}
-            <div className="space-y-1.5">
-              <span id="log-delivery-label" className="text-slate-950 uppercase tracking-wider text-[10px] font-black block">Food & Package Delivery</span>
-              <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-labelledby="log-delivery-label">
-                {[
-                  { val: 'rarely', label: 'Rarely', icon: Package },
-                  { val: 'weekly', label: 'Weekly', icon: ShoppingBag },
-                  { val: 'multiple_times_weekly', label: '3-4/wk', icon: Truck },
-                  { val: 'daily', label: 'Daily', icon: Zap },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const isSel = delivery === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      onClick={() => setDelivery(opt.val as OnboardingAnswers['deliveryFrequency'])}
-                      className={`p-2 border-2 border-black rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSel ? 'bg-[#FFD53D] shadow-none translate-y-[1px]' : 'bg-white hover:bg-slate-50 shadow-[1.5px_1.5px_0px_0px_#000000]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-slate-950" />
-                      <span className="text-[9px] font-black">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Travel Frequency */}
-            <div className="space-y-1.5">
-              <span id="log-travel-label" className="text-slate-950 uppercase tracking-wider text-[10px] font-black block">Long Distance Flights</span>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-labelledby="log-travel-label">
-                {[
-                  { val: 'rarely', label: 'Rarely', icon: Train },
-                  { val: 'occasionally', label: '1-3 flights/yr', icon: Map },
-                  { val: 'frequently', label: 'Monthly flights', icon: Plane },
-                ].map((opt) => {
-                  const Icon = opt.icon;
-                  const isSel = travel === opt.val;
-                  return (
-                    <button
-                      key={opt.val}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSel}
-                      onClick={() => setTravel(opt.val as OnboardingAnswers['travelFrequency'])}
-                      className={`p-2 border-2 border-black rounded-xl flex flex-col items-center justify-center gap-1 transition-all ${
-                        isSel ? 'bg-[#FFD53D] shadow-none translate-y-[1px]' : 'bg-white hover:bg-slate-50 shadow-[1.5px_1.5px_0px_0px_#000000]'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 text-slate-950" />
-                      <span className="text-[9px] font-black">{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <OptionGroup label="Commute Mode" options={COMMUTE_OPTIONS} value={commute} onChange={setCommute} />
+            <OptionGroup label="Diet" options={DIET_OPTIONS} value={diet} onChange={setDiet} />
+            <OptionGroup label="Air Conditioning" options={AC_OPTIONS} value={ac} onChange={setAc} />
+            <OptionGroup label="Household Electricity" options={ELECTRICITY_OPTIONS} value={electricity} onChange={setElectricity} />
+            <OptionGroup label="Food & Package Delivery" options={DELIVERY_OPTIONS} value={delivery} onChange={setDelivery} />
+            <OptionGroup label="Long Distance Flights" options={TRAVEL_OPTIONS} value={travel} onChange={setTravel} />
           </div>
         </div>
 

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page, type Request } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const ANSWERS = {
@@ -11,6 +11,23 @@ const ANSWERS = {
   acUsageProxy: 'medium',
   electricityUsageProxy: 'medium',
 };
+
+/** Stands in for the AI server actions, which need an API key. Returns the request bodies. */
+async function mockAction(page: Page, result: unknown) {
+  const bodies: string[] = [];
+  await page.route('**/dashboard', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({
+      contentType: 'text/x-component',
+      body: `0:{"a":"$@1","f":"","b":"development"}\n1:${JSON.stringify(result)}\n`,
+    });
+  });
+  return bodies;
+}
+
+const saveAnswers = (page: Page) =>
+  page.addInitScript((answers) => localStorage.setItem('climbit_answers', JSON.stringify(answers)), ANSWERS);
 
 test.describe('Climbit E2E User Flow', () => {
   
@@ -78,8 +95,9 @@ test.describe('Climbit E2E User Flow', () => {
     // Review screen: change one answer and come back
     await expect(page.getByRole('heading', { name: 'Review your answers' })).toBeVisible();
     await page.getByRole('button', { name: /Change answer: Which option best describes your daily diet/ }).click();
-    await page.locator('#opt-dietPattern-vegan').click();
+    await page.locator('#opt-dietPattern-vegetarian').click();
     await expect(page.getByRole('heading', { name: 'Review your answers' })).toBeVisible();
+    await expect(page.getByText('Vegetarian')).toBeVisible();
     await page.locator('#onboarding-submit-btn').click();
 
     // 4. Verification on Results Dashboard
@@ -89,7 +107,7 @@ test.describe('Climbit E2E User Flow', () => {
     // Verify Monthly Total heading exists
     const monthlyEmissions = page.locator('span:has-text("kg CO₂ / month")').locator('xpath=..');
     await expect(monthlyEmissions).toBeVisible();
-    await expect(monthlyEmissions).toContainText('132'); // Expected monthly total for low impact
+    await expect(monthlyEmissions).toContainText('162'); // 132 for a vegan, plus 30 for the changed diet answer
 
     // Verify Persona is rendered
     await expect(page.locator('text=Persona: The Green Guardian')).toBeVisible();
@@ -105,9 +123,10 @@ test.describe('Climbit E2E User Flow', () => {
     const simulatorCard = page.locator('#habit-simulator-card');
     await expect(simulatorCard).toBeVisible();
     
-    const firstAction = simulatorCard.getByRole('checkbox').nth(1);
-    await firstAction.check();
-    await expect(firstAction).toBeChecked();
+    const footprintNow = () => simulatorCard.getByText(/^\d+ kg CO₂ \(-\d+ kg\)$/).textContent();
+    const before = await footprintNow();
+    await simulatorCard.getByRole('checkbox').nth(1).check();
+    await expect.poll(footprintNow).not.toBe(before);
 
     // Signed-out users get an explanation instead of an endless loading message
     await expect(page.getByText('Why this action?')).toBeVisible();
@@ -116,6 +135,7 @@ test.describe('Climbit E2E User Flow', () => {
     const milestoneBox = page.locator('#milestone-week-1');
     await expect(milestoneBox).toBeVisible();
     await milestoneBox.click();
+    await expect(page.locator('#challenge-board-card')).toContainText('1/4');
 
     // 5.5. Verify History Tab & Manual logging
     const historyTab = page.locator('#tab-history-btn');
@@ -143,12 +163,23 @@ test.describe('Climbit E2E User Flow', () => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Close modal' })).toBeFocused();
 
+    // Arrow keys move within a group; log a different month with a different commute
+    await page.getByRole('radio', { name: 'Walk/Bike' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name: 'Transit' })).toBeFocused();
+    await expect(page.getByRole('radio', { name: 'Transit' })).toBeChecked();
+    await expect(page.locator('#log-replace-note')).toBeVisible();
+    await page.locator('#log-month').selectOption({ index: 1 });
+    await expect(page.locator('#log-replace-note')).toBeHidden();
+
     // Click Calculate & Log
     const calculateBtn = page.locator('button:has-text("Calculate & Log")');
     await calculateBtn.click();
 
     // Modal should close, back to history
     await expect(modalTitle).not.toBeVisible();
+    await expect(page.getByText('197 kg', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Delete entry for/ })).toHaveCount(2);
 
     // 6. Navigate to share page and verify share card matches inputs
     const shareBtn = page.locator('#go-share-btn');
@@ -157,7 +188,8 @@ test.describe('Climbit E2E User Flow', () => {
     
     await expect(page.locator('h1')).toContainText('Your Shareable Impact Card');
     await expect(page.locator('#share-card-container')).toBeVisible();
-    await expect(page.locator('#download-png-btn')).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#download-png-btn').click()]);
+    expect(download.suggestedFilename()).toBe('climbit-the-green-guardian.png');
   });
 
   test('share page works without saved answers', async ({ page }) => {
@@ -182,16 +214,7 @@ test.describe('Climbit E2E User Flow', () => {
       }
       Object.assign(window, { SpeechRecognition: FakeRecognition });
     }, ANSWERS);
-    // Stand in for the AI server action, which needs an API key
-    const result = { extractedText: 'Drove 20 miles', inferredCarbonImpact: 8, category: 'Transport', confidence: 0.9 };
-    await page.route('**/dashboard', (route) =>
-      route.request().method() === 'POST'
-        ? route.fulfill({
-            contentType: 'text/x-component',
-            body: `0:{"a":"$@1","f":"","b":"development"}\n1:${JSON.stringify(result)}\n`,
-          })
-        : route.fallback(),
-    );
+    await mockAction(page, { ok: true, data: { extractedText: 'Drove 20 miles', inferredCarbonImpact: 8, category: 'Transport', confidence: 0.9 } });
     await page.goto('/dashboard');
     await page.getByRole('button', { name: 'Log an action with your voice' }).click();
     await page.getByRole('button', { name: 'Stop recording' }).click();
@@ -201,6 +224,73 @@ test.describe('Climbit E2E User Flow', () => {
     await expect(page.locator('#activity-month-total')).toHaveText('8 kg CO₂');
     await page.reload();
     await expect(page.locator('#activity-month-total')).toHaveText('8 kg CO₂');
+  });
+
+  test('image upload sends a JPEG and explains an unreadable photo', async ({ page }) => {
+    await saveAnswers(page);
+    const bodies = await mockAction(page, { ok: false, error: 'unreadable' });
+    await page.goto('/dashboard');
+    const input = page.getByLabel('Upload image of bill or receipt');
+    await input.setInputFiles('public/dashboard.png');
+    await expect(page.getByText("We couldn't find an activity or purchase")).toBeVisible();
+    // Clerk sends its own action in development, so count only JPEG uploads
+    const uploads = () => bodies.filter((body) => body.includes('/9j/')).length;
+    expect(uploads()).toBe(1);
+    await expect(page.locator('#save-activity-btn')).toBeHidden();
+
+    await input.setInputFiles({ name: 'x.heic', mimeType: 'image/heic', buffer: Buffer.from('nope') });
+    await expect(page.getByText("This image can't be opened")).toBeVisible();
+    expect(uploads()).toBe(1);
+  });
+
+  test('cancelling an analysis ignores its late reply', async ({ page }) => {
+    await saveAnswers(page);
+    const isUpload = (r: Request) => !!r.postData()?.includes('/9j/');
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/dashboard', async (route) => {
+      if (!isUpload(route.request())) return route.fallback();
+      await held;
+      return route.fulfill({
+        contentType: 'text/x-component',
+        body: '0:{"a":"$@1","f":"","b":"development"}\n1:{"ok":false,"error":"failed"}\n',
+      });
+    });
+    await page.goto('/dashboard');
+    const request = page.waitForRequest(isUpload);
+    await page.getByLabel('Upload image of bill or receipt').setInputFiles('public/dashboard.png');
+    await request;
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    const response = page.waitForResponse((r) => isUpload(r.request()));
+    release();
+    await response;
+    await expect(page.getByLabel('Upload image of bill or receipt')).toBeEnabled();
+    await expect(page.getByText("We couldn't analyze that")).toHaveCount(0);
+  });
+
+  test('objection offers an alternative when signed out, and sprint weeks can be done in any order', async ({ page }) => {
+    await saveAnswers(page);
+    await page.goto('/dashboard');
+    await page.getByRole('button', { name: /give me an alternative/ }).click();
+    await expect(page.getByText(/Alternative Action:/)).toBeVisible();
+    await page.locator('#milestone-week-2').click();
+    await expect(page.locator('#milestone-week-1')).toContainText('Active');
+  });
+
+  test('has navigation on a phone and no hydration errors', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (m) => /hydrat|did not match/i.test(m.text()) && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize({ width: 375, height: 800 });
+    await saveAnswers(page);
+    await page.goto('/dashboard');
+    await expect(page.locator('#challenge-board-card')).toBeVisible();
+    await page.reload(); // now with a persisted store
+    await expect(page.locator('#challenge-board-card')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await page.getByRole('link', { name: 'Methodology' }).click();
+    await expect(page).toHaveURL(/insights/);
+    expect(errors).toEqual([]);
   });
 
   for (const path of ['/', '/onboarding', '/dashboard', '/share', '/insights']) {

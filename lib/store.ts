@@ -97,7 +97,7 @@ export const useClimbitStore = create<ClimbitState>()(
       setHistory: (history) => set({ history: [...history].sort((a, b) => a.date.localeCompare(b.date)) }),
 
       setActivityLog: (activityLog) => set({ activityLog }),
-      resetUserData: () => set(initialUserData),
+      resetUserData: () => set({ ...initialUserData, onboardingStep: 0 }),
 
       setCoreData: (answers, footprint, ranked, challenge) => set({ answers, footprint, rankedActions: ranked, challenge }),
       setSelectedActions: (actions) => set({ selectedActions: actions }),
@@ -131,7 +131,6 @@ export const useClimbitStore = create<ClimbitState>()(
         simulation: state.simulation,
         completedMilestones: state.completedMilestones,
         profileSummary: state.profileSummary,
-        onboardingStep: state.onboardingStep,
         history: state.history,
         activityLog: state.activityLog,
       }),

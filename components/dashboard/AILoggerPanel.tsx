@@ -1,12 +1,13 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { Camera, UploadCloud, Mic, Plus, Trash2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { useClimbitStore } from '../../lib/store';
 import { extractCarbonFromImage } from '../../app/actions/vision';
 import { extractCarbonFromVoice } from '../../app/actions/voice';
-import { useAuth } from '@clerk/nextjs';
 import { imageToJpegBase64 } from '../../lib/image';
 import Button from '../ui/button';
+import type { ActionError, ActionResult } from '../../lib/action-result';
+import type { CarbonExtraction } from '../../lib/validation/ai';
 import confetti from 'canvas-confetti';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -36,50 +37,70 @@ declare global {
   }
 }
 
+const ERROR_MESSAGES: Record<ActionError, string> = {
+  unauthorized: 'Log in to use the AI Auto-Logger.',
+  rate_limited: "You've made a lot of requests. Wait a minute and try again.",
+  busy: 'The AI service is busy right now. Wait a minute and try again.',
+  unreadable: "We couldn't find an activity or purchase to estimate. Try a clearer photo or say what you did.",
+  failed: "We couldn't analyze that. Please try again.",
+};
+
+const CLEAR_RESULTS = { scanResult: null, scanError: null, voiceResult: null, voiceError: null };
+
 export default function AILoggerPanel() {
   const store = useClimbitStore();
   const { isScanning, scanResult, scanError, isListening, voiceResult, voiceError, activityLog } = store;
-  const { isSignedIn } = useAuth();
+  const [isAnalyzingVoice, setIsAnalyzingVoice] = useState(false);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+  // Replies to anything but the latest request are ignored, e.g. after cancelling
+  const requestRef = useRef(0);
+  const isBusy = isScanning || isListening || isAnalyzingVoice;
 
   useEffect(() => {
-    // Cleanup on unmount to prevent memory leaks if active
+    const request = requestRef;
     return () => {
-      if (recognitionRef.current) {
-        recognitionRef.current.abort();
-      }
-      useClimbitStore.getState().setVoiceState({ isListening: false });
+      request.current++;
+      recognitionRef.current?.abort();
+      useClimbitStore.getState().setVoiceState({ isListening: false, isScanning: false });
     };
   }, []);
 
-  // Production builds hide server error messages, so explain what the user can do instead
-  const aiErrorMessage = (subject: string) =>
-    isSignedIn ? `We couldn't analyze ${subject}. Please try again.` : 'Log in to use the AI Auto-Logger.';
+  const cancel = () => {
+    requestRef.current++;
+    recognitionRef.current?.abort();
+    setIsAnalyzingVoice(false);
+    store.setVoiceState({ isListening: false, isScanning: false });
+  };
 
-  const clearResults = { scanResult: null, scanError: null, voiceResult: null, voiceError: null };
+  /** Runs an extraction and returns its outcome, or null if it was cancelled meanwhile. */
+  const run = async (request: () => Promise<ActionResult<CarbonExtraction>>) => {
+    const id = requestRef.current;
+    const result = await request().catch((err): ActionResult<CarbonExtraction> => {
+      console.error('Analysis failed:', err);
+      return { ok: false, error: 'failed' };
+    });
+    return id === requestRef.current ? result : null;
+  };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.target;
-    const file = input.files?.[0];
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow choosing the same file again
     if (!file) return;
 
-    store.setVisionState({ ...clearResults, isScanning: true });
-    try {
-      let image: string;
-      try {
-        image = await imageToJpegBase64(file);
-      } catch {
-        store.setVisionState({ scanError: "This image can't be opened. Try a JPG or PNG." });
-        return;
-      }
-      store.setVisionState({ scanResult: await extractCarbonFromImage(image, 'image/jpeg') });
-    } catch (err) {
-      console.error('Image analysis failed:', err);
-      store.setVisionState({ scanError: aiErrorMessage('that image') });
-    } finally {
-      store.setVisionState({ isScanning: false });
-      input.value = ''; // allow choosing the same file again
+    const id = ++requestRef.current;
+    store.setVisionState({ ...CLEAR_RESULTS, isScanning: true });
+    const image = await imageToJpegBase64(file).catch(() => null);
+    if (id !== requestRef.current) return;
+    if (!image) {
+      store.setVisionState({ isScanning: false, scanError: "This image can't be opened. Try a JPG or PNG." });
+      return;
     }
+    const result = await run(() => extractCarbonFromImage(image, 'image/jpeg'));
+    if (!result) return;
+    store.setVisionState({
+      isScanning: false,
+      ...(result.ok ? { scanResult: result.data } : { scanError: ERROR_MESSAGES[result.error] }),
+    });
   };
 
   const saveResult = () => {
@@ -96,7 +117,7 @@ export default function AILoggerPanel() {
       },
       ...activityLog,
     ]);
-    store.setVisionState(clearResults);
+    store.setVisionState(CLEAR_RESULTS);
     confetti({ particleCount: 50, spread: 60, colors: ['#9333EA', '#00CC66'], disableForReducedMotion: true });
   };
 
@@ -107,6 +128,7 @@ export default function AILoggerPanel() {
       return;
     }
 
+    const id = ++requestRef.current;
     const recognition = new SpeechRecognition();
     recognitionRef.current = recognition;
     recognition.lang = 'en-US';
@@ -114,19 +136,22 @@ export default function AILoggerPanel() {
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
-      store.setVoiceState({ ...clearResults, isListening: true });
+      store.setVoiceState({ ...CLEAR_RESULTS, isListening: true });
     };
 
     recognition.onresult = async (event: SpeechRecognitionEvent) => {
+      if (id !== requestRef.current) return;
       store.setVoiceState({ isListening: false });
-      const transcript = event.results[0][0].transcript;
-      try {
-        const result = await extractCarbonFromVoice(transcript);
-        store.setVoiceState({ voiceResult: result });
-      } catch (err) {
-        console.error('Voice analysis failed:', err);
-        store.setVoiceState({ voiceError: aiErrorMessage('that recording') });
+      const transcript = event.results[0][0].transcript.trim();
+      if (!transcript) {
+        store.setVoiceState({ voiceError: "We didn't hear anything. Try again." });
+        return;
       }
+      setIsAnalyzingVoice(true);
+      const result = await run(() => extractCarbonFromVoice(transcript.slice(0, 500)));
+      if (!result) return;
+      setIsAnalyzingVoice(false);
+      store.setVoiceState(result.ok ? { voiceResult: result.data } : { voiceError: ERROR_MESSAGES[result.error] });
     };
 
     recognition.onend = () => {
@@ -172,12 +197,12 @@ export default function AILoggerPanel() {
           {/* Self-contained micro-animations are now in globals.css */}
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="relative border-2 border-dashed border-black rounded-xl p-4 bg-white text-center hover:bg-slate-50 transition-colors flex flex-col items-center justify-center overflow-hidden">
+            <div className="relative border-2 border-dashed border-black rounded-xl p-4 bg-white text-center hover:bg-slate-50 focus-within:ring-3 focus-within:ring-black transition-colors flex flex-col items-center justify-center overflow-hidden">
               <input 
                 type="file" 
                 accept="image/*"
                 onChange={handleImageUpload}
-                disabled={isScanning}
+                disabled={isBusy}
                 aria-label="Upload image of bill or receipt"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
               />
@@ -196,9 +221,10 @@ export default function AILoggerPanel() {
 
             <button 
               type="button"
+              disabled={isScanning || isAnalyzingVoice}
               onClick={isListening ? () => recognitionRef.current?.stop() : startVoiceLogging}
               aria-label={isListening ? 'Stop recording' : 'Log an action with your voice'}
-              className={`relative overflow-hidden border-2 border-black rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-black ${isListening ? 'bg-[#FF5A60] text-white shadow-none translate-y-[2px]' : 'bg-[#FFD53D] hover:bg-[#FFE066] shadow-[2px_2px_0px_0px_#000000] text-slate-950 hover:translate-y-[-1px]'}`}
+              className={`relative overflow-hidden border-2 border-black rounded-xl p-4 text-center transition-all disabled:cursor-not-allowed flex flex-col items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-black ${isListening ? 'bg-[#FF5A60] text-white shadow-none translate-y-[2px]' : 'bg-[#FFD53D] hover:bg-[#FFE066] shadow-[2px_2px_0px_0px_#000000] text-slate-950 hover:translate-y-[-1px]'}`}
             >
               {isListening ? (
                 <div className="flex flex-col items-center">
@@ -214,11 +240,20 @@ export default function AILoggerPanel() {
               ) : (
                 <>
                   <Mic className="h-6 w-6 mb-1 text-slate-950" />
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-950">Voice Log</span>
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-950">{isAnalyzingVoice ? 'Analyzing...' : 'Voice Log'}</span>
                 </>
               )}
             </button>
           </div>
+
+          {isBusy && (
+            <div className="flex items-center justify-between gap-3">
+              <span role="status" className="text-xs font-bold text-slate-800">
+                {isListening ? 'Listening. Tap the button when you are done.' : 'Estimating the footprint...'}
+              </span>
+              <Button variant="outline" size="sm" onClick={cancel}>Cancel</Button>
+            </div>
+          )}
 
           <AnimatePresence>
             {currentError && (
@@ -255,7 +290,7 @@ export default function AILoggerPanel() {
                   <span className="text-lg font-black text-red-700">+{currentResult.inferredCarbonImpact} kg</span>
                 </div>
                 <div className="flex justify-end gap-2">
-                  <Button variant="outline" size="sm" onClick={() => store.setVisionState(clearResults)}>Discard</Button>
+                  <Button variant="outline" size="sm" onClick={() => store.setVisionState(CLEAR_RESULTS)}>Discard</Button>
                   <Button size="sm" id="save-activity-btn" onClick={saveResult}>
                     <Plus className="h-3.5 w-3.5 mr-1" />
                     Save to log

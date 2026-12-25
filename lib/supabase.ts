@@ -1,11 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 
-// Initialize the Supabase client safely
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder';
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
 /**
  * Checks whether Supabase is configured with valid credentials (not placeholders).
  * 
@@ -17,22 +11,24 @@ export function isSupabaseConfigured() {
   return !!(url && url !== 'https://placeholder.supabase.co' && key && key !== 'placeholder');
 }
 
+type GetToken = (options?: { template?: string }) => Promise<string | null>;
+
 /**
- * Creates a custom Supabase client authenticated with the current Clerk user's token.
- * This ensures that RLS (Row Level Security) works perfectly with Clerk.
- * 
- * @param clerkToken The JWT token obtained from Clerk session
- * @returns SupabaseClient instance
+ * Gets a Clerk token that Supabase accepts: from the "supabase" JWT template if
+ * the project has one, otherwise the session token used by Clerk's native integration.
  */
-export const createClerkSupabaseClient = (clerkToken: string) => {
-  return createClient(supabaseUrl, supabaseAnonKey, {
-    global: {
-      headers: {
-        Authorization: `Bearer ${clerkToken}`,
-      },
-    },
+export async function getSupabaseToken(getToken: GetToken): Promise<string> {
+  const token = (await getToken({ template: 'supabase' }).catch(() => null)) ?? (await getToken());
+  if (!token) throw new Error('Clerk returned no token');
+  return token;
+}
+
+/** Creates a client whose requests carry the Clerk token, so Row Level Security applies. */
+function createClerkSupabaseClient(clerkToken: string) {
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    accessToken: async () => clerkToken,
   });
-};
+}
 
 /**
  * Loads the user profile data from Supabase for the authenticated user.
@@ -62,32 +58,37 @@ export async function loadUserProfile(clerkToken: string, userId: string) {
   return data || null;
 }
 
-/**
- * Saves or updates the user profile data in Supabase for the authenticated user.
- * Performs a secure upsert matching the user's primary key (Clerk ID).
- * 
- * @param clerkToken The authenticated Clerk session token
- * @param userId The unique user ID from Clerk
- * @param payload The fields to save/merge in the profile record
- * @returns true if saved, false if Supabase is unconfigured or rejected the write
- */
-export async function saveUserProfile(clerkToken: string, userId: string, payload: Record<string, unknown>): Promise<boolean> {
-  if (!isSupabaseConfigured()) {
-    return false;
-  }
+export type SaveResult = { status: 'saved'; updatedAt: string } | { status: 'conflict' } | { status: 'failed' };
 
-  const client = createClerkSupabaseClient(clerkToken);
-  const { error } = await client
-    .from('user_profiles')
-    .upsert({
-      id: userId,
-      ...payload,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'id' });
+/**
+ * Saves the user's profile.
+ *
+ * @param expectedUpdatedAt The updated_at last seen by this device, or null if the user
+ * had no row. If the row has changed since, nothing is written and the result is
+ * 'conflict'. Leave undefined to overwrite.
+ */
+export async function saveUserProfile(
+  clerkToken: string,
+  userId: string,
+  payload: Record<string, unknown>,
+  expectedUpdatedAt?: string | null,
+): Promise<SaveResult> {
+  if (!isSupabaseConfigured()) return { status: 'failed' };
+
+  const table = createClerkSupabaseClient(clerkToken).from('user_profiles');
+  const row = { id: userId, ...payload, updated_at: new Date().toISOString() };
+  const query =
+    expectedUpdatedAt === undefined
+      ? table.upsert(row, { onConflict: 'id' })
+      : expectedUpdatedAt === null
+        ? table.insert(row)
+        : table.update(row).eq('id', userId).eq('updated_at', expectedUpdatedAt);
+  const { data, error } = await query.select('updated_at');
 
   if (error) {
+    if (error.code === '23505') return { status: 'conflict' }; // another device created the row
     console.error('Error saving profile to Supabase:', error);
-    return false;
+    return { status: 'failed' };
   }
-  return true;
+  return data.length > 0 ? { status: 'saved', updatedAt: data[0].updated_at } : { status: 'conflict' };
 }

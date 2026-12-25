@@ -2,6 +2,7 @@
 
 import React, { Suspense, useRef, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useAuth } from '@clerk/nextjs';
 import Link from 'next/link';
 import { Leaf, Download, Copy, Check, ArrowLeft, Share2 } from 'lucide-react';
 import Button from '../../components/ui/button';
@@ -12,7 +13,10 @@ import { buildFallbackCaption, wrapText } from '../../lib/share';
 import { ANSWERS_KEY } from '../../lib/session';
 import { onboardingSchema } from '../../lib/validation/schemas';
 
+const SITE_HOST = new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://climbit.vercel.app').host;
+
 function ShareCardContent() {
+  const { isSignedIn } = useAuth();
   const searchParams = useSearchParams();
   const cardRef = useRef<HTMLDivElement>(null);
   
@@ -21,20 +25,24 @@ function ShareCardContent() {
   
   const [shareData, setShareData] = useState<ShareCaption | null>(null);
 
-  // Read search parameters with sensible defaults
-  const persona = searchParams.get('persona') || 'Eco-Conscious Voyager';
-  const topAction = searchParams.get('topAction') || 'Optimise daily habits';
-  const savings = searchParams.get('savings') || '120';
-  const badge = searchParams.get('badge') || 'Eco-Runner';
-  const grade = searchParams.get('grade') || 'B';
-  const gradeColor = searchParams.get('gradeColor') || '#FFD53D';
+  // Anyone can edit the URL, so keep only values the card can show
+  const text = (name: string, fallback: string) => searchParams.get(name)?.trim().slice(0, 120) || fallback;
+  const persona = text('persona', 'Eco-Conscious Voyager');
+  const topAction = text('topAction', 'Optimise daily habits');
+  const badge = text('badge', 'Eco-Runner');
+  const savings = Math.min(100_000, Math.max(0, Math.round(Number(searchParams.get('savings')) || 0)));
+  const savingsText = savings > 0 ? `-${savings} kg CO₂ / month` : null;
+  const gradeParam = searchParams.get('grade') ?? '';
+  const grade = /^(A\+|[A-DF])$/.test(gradeParam) ? gradeParam : 'B';
+  const gradeColorParam = searchParams.get('gradeColor') ?? '';
+  const gradeColor = /^#[0-9a-f]{6}$/i.test(gradeColorParam) ? gradeColorParam : '#FFD53D';
 
   const [activeTheme, setActiveTheme] = useState<'forest' | 'sunset' | 'cyber'>('forest');
 
   const THEMES = {
-    forest: { bg: '#FFFDF5', textAccent: '#00CC66', canvasBg: '#FAF6EE' },
-    sunset: { bg: '#FFF5F0', textAccent: '#FF7E40', canvasBg: '#FCF3EE' },
-    cyber: { bg: '#FAF5FF', textAccent: '#B288FF', canvasBg: '#F7EEFC' },
+    forest: { bg: '#FFFDF5', textAccent: '#047857', canvasBg: '#FAF6EE' },
+    sunset: { bg: '#FFF5F0', textAccent: '#C2410C', canvasBg: '#FCF3EE' },
+    cyber: { bg: '#FAF5FF', textAccent: '#7E22CE', canvasBg: '#F7EEFC' },
   };
 
   const currentTheme = THEMES[activeTheme];
@@ -43,6 +51,7 @@ function ShareCardContent() {
   useEffect(() => {
     let active = true;
     setShareData(null);
+    if (!isSignedIn) return;
     try {
       const validation = onboardingSchema.safeParse(JSON.parse(localStorage.getItem(ANSWERS_KEY) ?? 'null'));
       if (validation.success) {
@@ -56,7 +65,7 @@ function ShareCardContent() {
     return () => {
       active = false;
     };
-  }, [persona, topAction]);
+  }, [isSignedIn, persona, topAction]);
 
   const caption = shareData ?? buildFallbackCaption(persona, topAction);
   const displayCaption = `${caption.caption}\n\n${caption.hashtags.join(' ')}`;
@@ -110,19 +119,19 @@ function ShareCardContent() {
     ctx.roundRect(100 + 8, 80 + 8, 1000, 470, 24);
     ctx.fill();
 
-    // Draw white card body
-    ctx.fillStyle = '#ffffff';
+    // Draw card body
+    ctx.fillStyle = currentTheme.bg;
     ctx.beginPath();
     ctx.roundRect(100, 80, 1000, 470, 24);
     ctx.fill();
 
     // Holographic shine, drawn before the text so it stays readable
     const gradient = ctx.createLinearGradient(100, 80, 1100, 550);
-    gradient.addColorStop(0, 'rgba(0, 204, 102, 0)');
-    gradient.addColorStop(0.4, 'rgba(0, 204, 102, 0)');
-    gradient.addColorStop(0.5, 'rgba(0, 204, 102, 0.12)');
-    gradient.addColorStop(0.6, 'rgba(0, 204, 102, 0)');
-    gradient.addColorStop(1, 'rgba(0, 204, 102, 0)');
+    gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    gradient.addColorStop(0.4, 'rgba(255, 255, 255, 0)');
+    gradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.8)');
+    gradient.addColorStop(0.6, 'rgba(255, 255, 255, 0)');
+    gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
     
     ctx.fillStyle = gradient;
     ctx.beginPath();
@@ -196,20 +205,19 @@ function ShareCardContent() {
     setFont(900, 30);
     const [actionLine = ''] = wrapText(topAction, 860, 1, measure);
     ctx.fillText(actionLine, 170, 420);
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 1;
-    ctx.strokeText(actionLine, 170, 420);
 
     // 8. Draw Savings
-    ctx.fillStyle = '#4b5563'; // gray-600
-    setFont(800, 16);
-    const impactLabel = 'ESTIMATED IMPACT REDUCTION';
-    ctx.fillText(impactLabel, 170, 485);
-    const savingsX = 170 + measure(impactLabel) + 20;
+    if (savingsText) {
+      ctx.fillStyle = '#4b5563'; // gray-600
+      setFont(800, 16);
+      const impactLabel = 'ESTIMATED IMPACT REDUCTION';
+      ctx.fillText(impactLabel, 170, 485);
+      const savingsX = 170 + measure(impactLabel) + 20;
 
-    ctx.fillStyle = '#000000';
-    setFont(950, 24);
-    ctx.fillText(`-${savings} kg CO₂ / month`, savingsX, 485);
+      ctx.fillStyle = '#000000';
+      setFont(900, 24);
+      ctx.fillText(savingsText, savingsX, 485);
+    }
 
     // Draw Carbon Grade stamp on canvas
     ctx.save();
@@ -229,14 +237,14 @@ function ShareCardContent() {
     setFont(900, 22);
     ctx.textAlign = 'center';
     ctx.fillText('GRADE', 0, -5);
-    setFont(950, 26);
+    setFont(900, 26);
     ctx.fillText(grade, 0, 22);
     ctx.restore();
 
     // URL tag at bottom right
     ctx.fillStyle = '#000000';
     setFont(900, 16);
-    ctx.fillText('climbit.vercel.app', 850, 500);
+    ctx.fillText(SITE_HOST, 850, 500);
 
     // Save/trigger download
     const dataUrl = canvas.toDataURL('image/png');
@@ -313,7 +321,7 @@ function ShareCardContent() {
               <span className="text-[10px] text-slate-600 font-black tracking-wider uppercase block">
                 My Best Next Action
               </span>
-              <h3 className="text-lg md:text-xl font-black tracking-tight mt-0.5" style={{ WebkitTextStroke: '1px black', color: currentTheme.textAccent }}>
+              <h3 className="text-lg md:text-xl font-black tracking-tight mt-0.5" style={{ color: currentTheme.textAccent }}>
                 {topAction}
               </h3>
             </div>
@@ -321,10 +329,14 @@ function ShareCardContent() {
 
           <div className="flex justify-between items-center relative z-10 border-t-2 border-black pt-4">
             <div>
-              <span className="text-[9px] text-slate-500 font-black block uppercase">Est. Reduction</span>
-              <span className="text-xs font-black text-slate-800">-{savings} kg CO₂ / month</span>
+              {savingsText && (
+                <>
+                  <span className="text-[9px] text-slate-500 font-black block uppercase">Est. Reduction</span>
+                  <span className="text-xs font-black text-slate-800">{savingsText}</span>
+                </>
+              )}
             </div>
-            <span className="text-[10px] font-black text-slate-950">climbit.vercel.app</span>
+            <span className="text-[10px] font-black text-slate-950">{SITE_HOST}</span>
           </div>
         </div>
 
@@ -393,7 +405,7 @@ function ShareCardContent() {
                 readOnly
                 aria-label="LinkedIn caption"
                 value={displayCaption}
-                className="w-full h-40 bg-white border-2 border-black rounded-xl p-3.5 text-xs text-slate-900 font-mono resize-none focus:outline-none focus:border-black"
+                className="w-full h-40 bg-white border-2 border-black rounded-xl p-3.5 text-xs text-slate-900 font-mono resize-none outline-none focus-visible:ring-3 focus-visible:ring-black"
                 id="share-caption-textarea"
               />
               <button

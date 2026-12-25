@@ -13,7 +13,7 @@ const storage = vi.hoisted(() => {
   return localStorage;
 });
 
-import { ANSWERS_KEY, hasUnsyncedChanges, markSynced, reconcileOwner } from '../lib/session';
+import { ANSWERS_KEY, getGuestAnswers, hasNewerLocalChanges, markSynced, reconcileOwner } from '../lib/session';
 import { useClimbitStore } from '../lib/store';
 
 const createData = () => {
@@ -55,12 +55,26 @@ describe('reconcileOwner', () => {
     createData();
     reconcileOwner('alice');
     markSynced(false);
-    expect(hasUnsyncedChanges()).toBe(true);
+    expect(hasNewerLocalChanges('2020-01-01T00:00:00Z')).toBe(true);
     reconcileOwner(null);
     expect(storage.getItem(ANSWERS_KEY)).toBeNull();
     reconcileOwner('alice');
     expect(storage.getItem(ANSWERS_KEY)).toBe('{"a":1}');
     expect(useClimbitStore.getState().completedMilestones).toEqual([1]);
+    // Still newer than an old cloud copy, but not than one saved later elsewhere
+    expect(hasNewerLocalChanges('2020-01-01T00:00:00Z')).toBe(true);
+    expect(hasNewerLocalChanges('2999-01-01T00:00:00Z')).toBe(false);
+  });
+
+  it('offers signed-out answers instead of discarding them or the parked data', () => {
+    createData();
+    reconcileOwner('alice');
+    markSynced(false);
+    reconcileOwner(null);
+    storage.setItem(ANSWERS_KEY, '{"guest":1}');
+    reconcileOwner('alice');
+    expect(getGuestAnswers()).toBe('{"guest":1}');
+    expect(storage.getItem('climbit_parked_alice')).not.toBeNull();
   });
 
   it('keeps signed-out data while nobody signs in', () => {

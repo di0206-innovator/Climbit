@@ -14,7 +14,7 @@ import Progress from '../../components/ui/progress';
 import { OnboardingAnswers } from '../../types';
 import { onboardingSchema } from '../../lib/validation/schemas';
 import { calculateFootprint, rankActions, generateChallenge } from '../../lib/carbon';
-import { saveUserProfile } from '../../lib/supabase';
+import { getSupabaseToken, isSupabaseConfigured, saveUserProfile } from '../../lib/supabase';
 import { ANSWERS_KEY, markSynced, reconcileOwner } from '../../lib/session';
 import { useClimbitStore } from '../../lib/store';
 import { currentMonth, recordMonth, removeSampleHistory } from '../../lib/history';
@@ -231,35 +231,31 @@ export default function Onboarding() {
       const selected = ranked.length > 0 ? [ranked[0].id] : [];
       useClimbitStore.getState().setHistory(currentHistory);
       useClimbitStore.getState().setSelectedActions(selected);
-      // AI text from an earlier attempt no longer matches
-      useClimbitStore.setState({ profileSummary: null, recExplanation: null, objection: null, weeklyReflection: null });
+      // Progress and AI text from an earlier attempt no longer match
+      useClimbitStore.setState({ completedMilestones: [], profileSummary: null, recExplanation: null, objection: null, weeklyReflection: null });
 
-      // If authenticated, sync to Supabase
-      if (userId) {
-        let token: string | null = null;
+      // If this fails, the dashboard retries and tells the user when it can't sync
+      if (userId && isSupabaseConfigured()) {
         try {
-          token = await getToken({ template: 'supabase' });
-        } catch {
-          // Token fetch failed, likely because 'supabase' template is not configured.
-          // Silently ignore to prevent console errors.
-        }
-        if (token) {
-          const saved = await saveUserProfile(token, userId, {
+          const result = await saveUserProfile(await getSupabaseToken(getToken), userId, {
             answers_json: finalAnswers,
             footprint_json: calculatedFootprint,
             challenge_json: generatedChallenge,
             ranked_actions_json: ranked,
             selected_actions: selected,
+            completed_milestones: [],
             history_json: currentHistory
           });
-          if (saved) markSynced(true);
+          if (result.status === 'saved') markSynced(true);
+        } catch (err) {
+          console.error('Could not save answers to Supabase:', err);
         }
       }
+      router.push('/dashboard');
     } catch (err) {
       console.error('Error saving onboarding answers:', err);
-    } finally {
+      setError("We couldn't save your answers in this browser. Allow site storage and try again.");
       setLoading(false);
-      router.push('/dashboard');
     }
   };
 

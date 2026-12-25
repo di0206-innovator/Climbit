@@ -5,6 +5,8 @@ import { validateEnv } from "./lib/env";
 validateEnv();
 
 const nextConfig: NextConfig = {
+  // Put the title in the initial HTML for everyone instead of streaming it in afterwards
+  htmlLimitedBots: /.*/,
   experimental: {
     // Receipt photos are downscaled in the browser but can still exceed the 1 MB default.
     serverActions: { bodySizeLimit: '4mb' },
@@ -13,15 +15,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // Browsers must always check for a new service worker
+        source: '/sw.js',
+        headers: [{ key: 'Cache-Control', value: 'no-cache' }],
+      },
+      {
         source: '/(.*)',
         headers: [
           {
             key: 'X-DNS-Prefetch-Control',
             value: 'on'
-          },
-          {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block'
           },
           {
             key: 'X-Frame-Options',

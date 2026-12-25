@@ -49,7 +49,7 @@ export function getCarbonGrade(monthlyTotal: number) {
     carbonGradeLabel,
     carbonGradeColor,
   });
-  if (monthlyTotal <= 100) return grade('A+', 'Eco-Champion', '#00CC66');
+  if (monthlyTotal <= 150) return grade('A+', 'Eco-Champion', '#00CC66');
   if (monthlyTotal <= 200) return grade('A', 'Low Footprint', '#00CC66');
   if (monthlyTotal <= 350) return grade('B', 'Eco-Conscious', '#FFD53D');
   if (monthlyTotal <= 500) return grade('C', 'Average Consumer', '#FFD53D');
@@ -258,6 +258,12 @@ export function calculateFootprint(answers: OnboardingAnswers): FootprintResult 
   };
 }
 
+/** What the action saves this user: never more than their emissions, less what the alternative still emits. */
+function achievableSavings(action: ActionItem, footprint: FootprintResult): number {
+  const emitted = footprint.categories.find((c) => c.name === action.category)?.value ?? 0;
+  return Math.max(0, Math.min(action.baseCarbonSavings, emitted - (action.remainingEmissions ?? 0)));
+}
+
 /** Whether the action makes sense for this user, e.g. no "swap cabs" for someone who walks. */
 export function isApplicable(action: ActionItem, answers: OnboardingAnswers): boolean {
   return Object.entries(action.requires ?? {}).every(([key, allowed]) =>
@@ -286,12 +292,7 @@ export function rankActions(
   const maxSavings = Math.max(...ACTIONS_CATALOG.map((action) => action.baseCarbonSavings));
 
   const ranked = ACTIONS_CATALOG.filter((action) => isApplicable(action, answers)).map((catalogAction) => {
-    // An action can't save more than the user emits in its category
-    const emitted = footprint.categories.find((c) => c.name === catalogAction.category)?.value ?? 0;
-    const action = {
-      ...catalogAction,
-      baseCarbonSavings: Math.min(catalogAction.baseCarbonSavings, emitted),
-    };
+    const action = { ...catalogAction, baseCarbonSavings: achievableSavings(catalogAction, footprint) };
 
     // 1. Carbon Savings Score (0-10)
     const carbonScore = (action.baseCarbonSavings / maxSavings) * 10;
@@ -355,24 +356,26 @@ export function simulateHabits(
   footprint: FootprintResult,
   activeActionIds: string[]
 ): SimulatorResult {
-  const savingsByCategory = new Map<string, number>();
-  let moneySaved = 0;
+  const byCategory = new Map<string, { carbon: number; money: number }>();
 
   new Set(activeActionIds).forEach((id) => {
     const action = ACTIONS_CATALOG.find((a) => a.id === id);
     if (!action) return;
-    savingsByCategory.set(
-      action.category,
-      (savingsByCategory.get(action.category) ?? 0) + action.baseCarbonSavings,
-    );
-    moneySaved += action.baseMoneySavings;
+    const total = byCategory.get(action.category) ?? { carbon: 0, money: 0 };
+    total.carbon += achievableSavings(action, footprint);
+    total.money += action.baseMoneySavings;
+    byCategory.set(action.category, total);
   });
 
-  // Combined savings in a category cannot exceed what that category emits
+  // Combined savings in a category cannot exceed what it emits; money is scaled to match
   let monthlyReduction = 0;
-  savingsByCategory.forEach((savings, name) => {
+  let moneySaved = 0;
+  byCategory.forEach(({ carbon, money }, name) => {
+    if (carbon === 0) return;
     const emitted = footprint.categories.find((c) => c.name === name)?.value ?? 0;
-    monthlyReduction += Math.min(savings, emitted);
+    const counted = Math.min(carbon, emitted);
+    monthlyReduction += counted;
+    moneySaved += money * (counted / carbon);
   });
 
   const originalFootprint = footprint.monthlyTotal;

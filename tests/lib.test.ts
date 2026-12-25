@@ -38,8 +38,21 @@ describe('simulateHabits', () => {
   });
 });
 
+describe('commute switch', () => {
+  it('leaves the emissions of the transit it switches to', () => {
+    const driver = calculateFootprint({ ...answers, commuteMode: 'personal_vehicle' });
+    const transit = calculateFootprint(answers);
+    expect(simulateHabits(driver, ['take_metro_instead_of_cab']).newFootprint).toBe(transit.monthlyTotal);
+  });
+
+  it('counts no money for actions that save no carbon', () => {
+    const walker = calculateFootprint({ ...answers, commuteMode: 'walk_cycle' });
+    expect(simulateHabits(walker, ['take_metro_instead_of_cab'])).toMatchObject({ monthlyReduction: 0, moneySaved: 0 });
+  });
+});
+
 describe('getCarbonGrade', () => {
-  it.each([[100, 'A+'], [200, 'A'], [350, 'B'], [351, 'C'], [500, 'C'], [750, 'D'], [751, 'F']])('%i kg is %s', (kg, grade) => {
+  it.each([[132, 'A+'], [150, 'A+'], [200, 'A'], [350, 'B'], [351, 'C'], [500, 'C'], [750, 'D'], [751, 'F']])('%i kg is %s', (kg, grade) => {
     expect(getCarbonGrade(kg).carbonGrade).toBe(grade);
   });
 });

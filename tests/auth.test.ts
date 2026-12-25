@@ -27,7 +27,7 @@ describe('auth utilities', () => {
 
   it('should return clerk userId when CLERK_SECRET_KEY is set', async () => {
     process.env.CLERK_SECRET_KEY = 'test_secret_key';
-    vi.mocked(auth).mockResolvedValue({ userId: 'user_xyz' } as any);
+    vi.mocked(auth).mockResolvedValue({ userId: 'user_xyz' } as Awaited<ReturnType<typeof auth>>);
 
     const userId = await getUserId();
     expect(userId).toBe('user_xyz');
@@ -36,7 +36,7 @@ describe('auth utilities', () => {
 
   it('should return empty string if clerk auth returns null userId', async () => {
     process.env.CLERK_SECRET_KEY = 'test_secret_key';
-    vi.mocked(auth).mockResolvedValue({ userId: null } as any);
+    vi.mocked(auth).mockResolvedValue({ userId: null } as Awaited<ReturnType<typeof auth>>);
 
     const userId = await getUserId();
     expect(userId).toBe('');

@@ -59,6 +59,8 @@ export interface ActionItem {
   confidence: number; // 0.0 - 1.0
   whyItMatters: string;
   lifestyleTags: string[];
+  /** kg CO2 / month the alternative still emits, e.g. riding the metro instead of driving */
+  remainingEmissions?: number;
   /** Answers for which the action makes sense. Omitted when it applies to everyone. */
   requires?: { [K in keyof OnboardingAnswers]?: OnboardingAnswers[K][] };
 }

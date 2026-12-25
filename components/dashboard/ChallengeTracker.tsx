@@ -26,18 +26,22 @@ export default function ChallengeTracker() {
     setIsReflecting(true);
     setErrorMsg(null);
     try {
-      const ref = await getWeeklyReflectionAction(answers, completedMilestones.length, 4);
-      store.setWeeklyReflection(ref);
+      const result = await getWeeklyReflectionAction(answers, completedMilestones.length, challenge?.milestones.length ?? 4);
+      if (result.ok) store.setWeeklyReflection(result.data);
+      else if (result.error === 'unauthorized') setErrorMsg('Log in to get feedback from the AI Coach.');
+      else if (result.error === 'rate_limited') setErrorMsg("You've made a lot of requests. Wait a minute and try again.");
+      else setErrorMsg('AI Coach is unavailable. Try again in a minute.');
     } catch (err: unknown) {
       console.error('Failed to load weekly reflection:', err);
-      // Production builds hide server error messages, so don't try to read the cause
-      setErrorMsg(isSignedIn ? 'AI Coach is unavailable. Try again in a minute.' : 'Log in to get feedback from the AI Coach.');
+      setErrorMsg('AI Coach is unavailable. Try again in a minute.');
     } finally {
       setIsReflecting(false);
     }
   };
 
   if (!challenge || !footprint) return null;
+
+  const activeWeek = challenge.milestones.find((m) => !completedMilestones.includes(m.week))?.week;
 
   return (
     <motion.div 
@@ -85,7 +89,7 @@ export default function ChallengeTracker() {
           </div>
           <div className="text-right shrink-0 bg-white border-2 border-black px-3 py-1.5 rounded-xl shadow-[2px_2px_0px_0px_#000000]">
             <span className="text-2xl font-black text-slate-950">
-              {completedMilestones.length}/4
+              {completedMilestones.length}/{challenge.milestones.length}
             </span>
             <span className="text-[8px] text-slate-500 block font-black uppercase tracking-wider">Weeks Done</span>
           </div>
@@ -95,8 +99,7 @@ export default function ChallengeTracker() {
           <div className="grid md:grid-cols-2 gap-4">
             {challenge.milestones.map((ms) => {
               const isDone = completedMilestones.includes(ms.week);
-              // Active week is the first incomplete week
-              const isActive = !isDone && (completedMilestones.length + 1 === ms.week || (completedMilestones.length === 0 && ms.week === 1));
+              const isActive = ms.week === activeWeek;
 
               return (
                 <button
@@ -108,7 +111,7 @@ export default function ChallengeTracker() {
                     isDone
                       ? 'bg-blue-50 border-black translate-x-[2px] translate-y-[2px] shadow-none'
                       : isActive
-                      ? 'bg-white border-blue-600 ring-2 ring-blue-400/50 shadow-[0_0_10px_rgba(37,99,235,0.2)] animate-pulse'
+                      ? 'bg-white border-blue-600 ring-2 ring-blue-400/50 shadow-[0_0_10px_rgba(37,99,235,0.2)]'
                       : 'bg-white border-black hover:translate-x-[-1px] hover:translate-y-[-1px] hover:shadow-[3px_3px_0px_0px_#000000] shadow-[2px_2px_0px_0px_#000000]'
                   } focus-visible:ring-3 focus-visible:ring-black`}
                 >
